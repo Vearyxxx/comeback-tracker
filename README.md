@@ -1,6 +1,6 @@
 # Comeback-Tracker
 
-Mobile Web-App (PWA) für Training, Knie, Erholung und Gewicht – auf Deutsch, im Dark Mode, offline nutzbar.
+Mobile Web-App (PWA) für Training, Knie, Erholung und Gewicht – auf Deutsch, helles iOS-Design mit Pink-Akzent, offline nutzbar.
 **Alle Daten bleiben lokal auf dem Gerät** (IndexedDB). Kein Login, kein Server, keine Cloud.
 
 > Die App gibt keine medizinischen Freigaben. „Steigern“ ist ein Vorschlag; vor Laufen, Sprüngen,
@@ -16,7 +16,7 @@ Mobile Web-App (PWA) für Training, Knie, Erholung und Gewicht – auf Deutsch, 
 | **Essen** | Mahlzeit per Foto und/oder Text. Optional schätzt Claude sofort Eiweiß, Kohlenhydrate, Fett und kcal (eigener API-Schlüssel nötig). Werte korrigierbar oder manuell. Tagessumme, g Eiweiß pro kg, optionale Tagesziele. |
 | **Verlauf** | Ampel-Kalender, Diagramme 4/12 Wochen (Schmerz, Ruhepuls, HRV, Schlaf, Gewicht, Einheiten/Woche), Hinweis „heute leichter trainieren“. |
 | **Phasen** | 5 Phasen mit bearbeitbaren Kriterien. Physio-Okay ist immer ein eigenes Häkchen. |
-| **Mehr** | Wochen-Check (Gewicht, Essensfotos), Physio-Bericht (Text + PDF), „Für Claude zusammenfassen“, JSON-Backup/-Wiederherstellung, CSV-Export, Garmin-CSV-Import (experimentell). |
+| **Mehr** | Wochen-Check (Gewicht, Essensfotos), Physio-Bericht (Text + PDF), „Für Claude zusammenfassen“, „Nur Essen für Claude“ (1/2/4 Wochen, direkt kopiert), JSON-Backup/-Wiederherstellung, CSV-Export, Garmin-CSV-Import (experimentell). |
 
 ## Lokal starten (am PC)
 
@@ -52,7 +52,7 @@ Wichtig: Auf GitHub liegt nur der **Programmcode** – deine Gesundheitsdaten bl
 ### Updates einspielen
 
 Im Repository *Add file → Upload files*, wieder alle Dateien hineinziehen (gleiche Namen werden überschrieben). Die App holt sich die neue Version im Hintergrund;
-sie ist nach dem **zweiten** Öffnen aktiv. Für ein sofortiges, sauberes Update in `sw.js` die Zeile `const VERSION = 'v1'` hochzählen (`'v2'` …)
+sie ist nach dem **zweiten** Öffnen aktiv. Für ein sofortiges, sauberes Update in `sw.js` die Zeile `const VERSION = 'v4'` hochzählen (`'v2'` …)
 und neue Dateien in die Liste `ASSETS` eintragen.
 
 ### Alternative: Netlify Drop
@@ -112,7 +112,7 @@ comeback-tracker/          (alles in einer Ebene, keine Unterordner)
 ├─ manifest.webmanifest    PWA-Infos (Name, Icons)
 ├─ sw.js                   Service Worker (offline)
 ├─ serve.mjs               Mini-Server zum lokalen Testen
-├─ app.css                 Styles (Dark Mode, mobil)
+├─ app.css                 Styles (hell, iOS-Stil, mobil)
 ├─ icon-*.png              App-Icons
 ├─ app.js                  Start + Router
 ├─ db.js                   IndexedDB-Zugriff

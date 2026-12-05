@@ -5,7 +5,7 @@ import {
   $, esc, isoDate, download, copyText, toast, fmtDate, daysBetween,
 } from './utils.js';
 import {
-  physioReport, claudeSummary, exportJson, importJson, csvDays, csvTraining, csvWeights, csvNutrition, garminPreview, garminApply,
+  physioReport, claudeSummary, nutritionSummary, exportJson, importJson, csvDays, csvTraining, csvWeights, csvNutrition, garminPreview, garminApply,
 } from './reports.js';
 import { DISCLAIMER } from './common.js';
 
@@ -41,6 +41,13 @@ async function draw() {
     <p class="muted small">Kompakter Text zum Einfügen in den Chat mit Claude.</p>
     <div class="row wrap"><button class="btn sm" data-cl="2">Letzte 2 Wochen</button><button class="btn sm" data-cl="4">Letzte 4 Wochen</button></div>
     <div id="claudeOut"></div>
+  </section>
+
+  <section class="card">
+    <h3>Nur Essen für Claude</h3>
+    <p class="muted small">Alle getrackten Mahlzeiten mit geschätzten Nährwerten – ohne Knie-, Trainings- und Garmin-Daten. Wird direkt kopiert.</p>
+    <div class="row wrap"><button class="btn sm" data-food="1">Letzte Woche</button><button class="btn sm" data-food="2">2 Wochen</button><button class="btn sm" data-food="4">4 Wochen</button></div>
+    <div id="foodOut"></div>
   </section>
 
   <section class="card">
@@ -101,6 +108,11 @@ function bind() {
   });
   root.querySelectorAll('[data-cl]').forEach((b) => b.addEventListener('click', () => {
     $('#claudeOut', root).innerHTML = outBox(claudeSummary(Number(b.dataset.cl)), 'claudeText', false);
+  }));
+  root.querySelectorAll('[data-food]').forEach((b) => b.addEventListener('click', () => {
+    const text = nutritionSummary(Number(b.dataset.food));
+    $('#foodOut', root).innerHTML = outBox(text, 'foodText', false);
+    copyText(text);
   }));
 
   $('#exportJson', root).addEventListener('click', async () => {

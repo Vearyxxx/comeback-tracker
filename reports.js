@@ -240,6 +240,57 @@ export function claudeSummary(weeks) {
 }
 
 // =====================================================================
+// Nur Ernährung für Claude (1, 2 oder 4 Wochen)
+// =====================================================================
+export function nutritionSummary(weeks) {
+  const P = periodData(weeks * 7);
+  const L = [];
+  const r = (v) => (v == null ? '?' : Math.round(v));
+  L.push(`Hier ist mein Ernährungs-Tagebuch der letzten ${weeks === 1 ? 'Woche' : `${weeks} Wochen`} (${P.from} bis ${P.to}). Die Nährwerte sind Schätzungen aus Fotos/Beschreibungen. Bitte bewerte meine Ernährung (Eiweiß, Kalorien, Verteilung über den Tag, Lebensmittelauswahl) für Kraft-/Reha-Training und Fußball-Comeback und gib mir konkrete, einfache Verbesserungen für die nächsten 2 Wochen.`);
+  L.push('');
+  const lastW = Object.values(S.weeks).sort((a, b) => (a.week < b.week ? 1 : -1))[0];
+  const ctx = [];
+  if (lastW?.weight != null) ctx.push(`Gewicht ${fmtNum(lastW.weight, 1)} kg (${fmtDate(lastW.date || lastW.week)})`);
+  const t = S.meta.nutritionTargets || {};
+  const goals = [['Eiweiß', t.protein, ' g'], ['Kohlenhydrate', t.carbs, ' g'], ['Fett', t.fat, ' g'], ['kcal', t.kcal, '']]
+    .filter(([, v]) => v != null).map(([k, v, u]) => `${k} ${v}${u}`);
+  if (goals.length) ctx.push(`meine Tagesziele: ${goals.join(', ')}`);
+  if (ctx.length) { L.push(`KONTEXT: ${ctx.join(' · ')}`); L.push(''); }
+
+  const mealDays = P.dates.filter((d) => mealsOf(d).length);
+  if (!mealDays.length) {
+    L.push('Im Zeitraum sind keine Mahlzeiten erfasst.');
+    return L.join('\n');
+  }
+  L.push('LEGENDE: E = Eiweiß, KH = Kohlenhydrate, F = Fett (g). Fehlende Mahlzeiten = nicht erfasst, nicht „nichts gegessen“.');
+  L.push('');
+  const totals = [];
+  for (const d of mealDays) {
+    const tot = dayTotals(d);
+    if (tot.counted) totals.push(tot);
+    L.push(`${fmtDate(d)} (${d})${tot.counted ? ` – Summe: E ${r(tot.protein)} · KH ${r(tot.carbs)} · F ${r(tot.fat)} g · ${r(tot.kcal)} kcal${tot.counted < tot.count ? ` (nur ${tot.counted} von ${tot.count} Mahlzeiten mit Werten)` : ''}` : ''}`);
+    for (const m of mealsOf(d)) {
+      const what = m.desc?.trim() ? m.desc.replace(/\s+/g, ' ') : '';
+      const items = m.items?.length ? m.items.map((i) => (i.amount ? `${i.name} (${i.amount})` : i.name)).join(', ') : '';
+      const desc = [what, items && items !== what ? items : ''].filter(Boolean).join(' – ') || (m.photoId != null ? 'nur Foto' : '');
+      const vals = (m.protein != null || m.carbs != null || m.fat != null)
+        ? ` → E ${r(m.protein)} · KH ${r(m.carbs)} · F ${r(m.fat)} g${m.kcal != null ? ` · ${r(m.kcal)} kcal` : ''}`
+        : ' → keine Werte';
+      L.push(`  ${m.time ? `${m.time} ` : ''}${m.type || 'Mahlzeit'}: ${desc}${vals}`);
+    }
+  }
+  L.push('');
+  if (totals.length) {
+    const av = (k) => totals.reduce((n, x) => n + (x[k] || 0), 0) / totals.length;
+    let line = `DURCHSCHNITT (${totals.length} ${totals.length === 1 ? 'Tag' : 'Tage'} mit Werten): E ${r(av('protein'))} · KH ${r(av('carbs'))} · F ${r(av('fat'))} g · ${r(av('kcal'))} kcal`;
+    if (lastW?.weight) line += ` · Eiweiß ${fmtNum(av('protein') / lastW.weight, 1)} g/kg`;
+    L.push(line);
+  }
+  L.push(`Erfasst an ${mealDays.length} von ${P.dates.length} Tagen.`);
+  return L.join('\n');
+}
+
+// =====================================================================
 // JSON-Backup
 // =====================================================================
 export async function exportJson(withPhotos = true) {
