@@ -1,0 +1,211 @@
+// Tages-Check: Knie, Aktivitäten, Garmin-Werte, Morgen-Check für den Vortag. Speichert automatisch.
+
+import { S, saveDay } from '../store.js';
+import { $, $$, esc, isoDate, addDays, fmtDate, num, debounce, weekStart, toast } from '../utils.js';
+import {
+  ampel, MORNING, ALARMS, alarmsOf, LOCATIONS, ACTIVITIES, redStreak, loadHints, THRESH,
+} from '../logic.js';
+import { ampelCard, alertBox, hintBox } from './common.js';
+
+let date;
+let root;
+
+const cur = () => S.days[date] || { date };
+
+export function render(el, d) {
+  root = el;
+  date = d && d <= isoDate() ? d : isoDate();
+  draw();
+}
+
+function scaleCls(i) { return i <= 2 ? 'g' : i <= 4 ? 'y' : 'r'; }
+
+function yesNo(key, val) {
+  return `<div class="seg" data-yn="${key}">
+    <button class="chip ${val === false ? 'on' : ''}" data-v="false">Nein</button>
+    <button class="chip ${val === true ? 'on' : ''}" data-v="true">Ja</button>
+  </div>`;
+}
+
+function numField(key, label, unit, val) {
+  return `<div class="field"><label for="f-${key}">${label}${unit ? ` <span class="muted">(${unit})</span>` : ''}</label>
+    <input id="f-${key}" data-num="${key}" type="number" inputmode="numeric" value="${val ?? ''}" placeholder="–"></div>`;
+}
+
+function draw() {
+  const d = cur();
+  const prev = addDays(date, -1);
+  const prevDay = S.days[prev];
+  const isToday = date === isoDate();
+  const sleepH = d.sleepMin != null ? Math.floor(d.sleepMin / 60) : '';
+  const sleepM = d.sleepMin != null ? d.sleepMin % 60 : '';
+  const acts = d.activities || [];
+
+  root.innerHTML = `
+  <section class="card">
+    <div class="row between">
+      <button class="btn ghost sm" data-nav="-1" aria-label="Vortag">‹</button>
+      <div class="center grow">
+        <div class="h2">${isToday ? 'Heute' : esc(fmtDate(date, { weekday: 'long' }))}</div>
+        <input type="date" id="d" value="${date}" max="${isoDate()}" class="date-inline">
+      </div>
+      <button class="btn ghost sm" data-nav="1" ${isToday ? 'disabled' : ''} aria-label="Folgetag">›</button>
+    </div>
+  </section>
+
+  <div id="status"></div>
+
+  <section class="card">
+    <h3>Morgen-Check <span class="muted small">für ${esc(fmtDate(prev))}</span></h3>
+    <p class="muted small">Knie heute Morgen im Vergleich zu gestern Abend?</p>
+    <div class="chips" id="morning">
+      ${MORNING.map((o) => `<button class="chip ${prevDay?.morning === o.v ? 'on' : ''}" data-v="${o.v}">${o.label}</button>`).join('')}
+    </div>
+  </section>
+
+  <section class="card">
+    <h3>Knie</h3>
+    <label class="lbl">Schmerz 0–10 <span class="muted">(${d.pain == null ? 'nicht erfasst' : d.pain})</span></label>
+    <div class="scale" id="pain">
+      ${[...Array(11).keys()].map((i) => `<button class="sc ${scaleCls(i)} ${d.pain === i ? 'on' : ''}" data-v="${i}">${i}</button>`).join('')}
+    </div>
+    ${d.pain != null ? '<button class="link small" id="painClear">Schmerzwert entfernen</button>' : ''}
+    <label class="lbl">Wo?</label>
+    <div class="chips" id="loc">
+      ${LOCATIONS.map((l) => `<button class="chip ${d.painLoc?.includes(l.v) ? 'on' : ''}" data-v="${l.v}">${l.label}</button>`).join('')}
+    </div>
+    <div class="grid2">
+      <div><label class="lbl">Schwellung</label>${yesNo('swelling', d.swelling)}</div>
+      <div><label class="lbl">Hinken</label>${yesNo('limp', d.limp)}</div>
+    </div>
+    <details class="alarms" ${alarmsOf(d).length ? 'open' : ''}>
+      <summary>Warnzeichen (nur ankreuzen, wenn passiert)</summary>
+      ${ALARMS.map((a) => `<label class="check"><input type="checkbox" data-alarm="${a.k}" ${d.alarms?.[a.k] ? 'checked' : ''}> ${a.label}</label>`).join('')}
+    </details>
+  </section>
+
+  <section class="card">
+    <h3>Was ich heute gemacht habe</h3>
+    <div class="chips" id="act">
+      ${ACTIVITIES.map((a) => `<button class="chip ${acts.includes(a) ? 'on' : ''}" data-v="${esc(a)}">${esc(a)}</button>`).join('')}
+    </div>
+    <label class="lbl" for="note">Notiz</label>
+    <textarea id="note" rows="3" placeholder="optional">${esc(d.note || '')}</textarea>
+  </section>
+
+  <section class="card">
+    <h3>Garmin-Werte <span class="muted small">alle optional</span></h3>
+    <div class="grid2">
+      ${numField('rhr', 'Ruhepuls', 'bpm', d.rhr)}
+      ${numField('hrv', 'HRV', 'ms', d.hrv)}
+      ${numField('sleepScore', 'Sleep Score', '', d.sleepScore)}
+      <div class="field"><label>Schlafdauer</label>
+        <div class="row"><input id="sleepH" type="number" inputmode="numeric" placeholder="h" value="${sleepH}">
+        <input id="sleepM" type="number" inputmode="numeric" placeholder="min" value="${sleepM}"></div></div>
+      ${numField('stress', 'Stress', '', d.stress)}
+      ${numField('bodyBattery', 'Body Battery', '', d.bodyBattery)}
+    </div>
+  </section>
+  <p class="muted small center">Wird automatisch auf diesem Gerät gespeichert.</p>`;
+
+  drawStatus();
+  bind();
+}
+
+function drawStatus() {
+  const d = cur();
+  const prev = addDays(date, -1);
+  const parts = [];
+  const alarms = alarmsOf(d);
+  if (alarms.length) {
+    parts.push(alertBox('Arzt oder Physio kontaktieren', `${alarms.map((a) => a.label).join(', ')}. Belastung stoppen und abklären lassen.`));
+  }
+  parts.push(ampelCard(date === isoDate() ? 'Knie-Ampel heute' : 'Knie-Ampel dieser Tag', ampel(d)));
+  const pa = ampel(S.days[prev]);
+  if (pa.color) parts.push(`<div class="mini muted small">Vortag: <span class="dot ${pa.color} ${pa.provisional ? 'prov' : ''}"></span> ${pa.reasons.join(' · ')}${pa.provisional ? ' (Morgen-Check fehlt)' : ''}</div>`);
+
+  const streak = redStreak(S.days, date);
+  if (streak.span > THRESH.redDays) {
+    parts.push(alertBox('Physio kontaktieren', `Die Ampel ist seit ${streak.span} Tagen rot (seit ${fmtDate(streak.from)}).`));
+  }
+  const hints = loadHints(S.days, date);
+  if (hints.length) parts.push(hintBox('Heute leichter trainieren', hints));
+
+  if (date === isoDate() && !S.weeks[weekStart(date)]) {
+    parts.push('<a class="card linkcard" href="#/woche">⚖️ Wochen-Check: Gewicht dieser Woche noch nicht eingetragen ›</a>');
+  }
+  $('#status', root).innerHTML = parts.join('');
+}
+
+async function update(fn, redraw = true) {
+  const d = structuredClone(cur());
+  readInputs(d); // noch nicht gespeicherte Texteingaben nicht verlieren
+  fn(d);
+  await saveDay(d);
+  if (redraw) draw(); else drawStatus();
+}
+
+const saveText = debounce(() => update(() => {}, false), 500);
+
+function readInputs(d) {
+  if (!$('#note', root)) return; // Ansicht wurde inzwischen verlassen
+  for (const inp of $$('[data-num]', root)) d[inp.dataset.num] = num(inp.value);
+  const h = num($('#sleepH', root).value);
+  const m = num($('#sleepM', root).value);
+  d.sleepMin = h == null && m == null ? null : (h || 0) * 60 + (m || 0);
+  d.note = $('#note', root).value.trim();
+}
+
+function bind() {
+  $$('[data-nav]', root).forEach((b) => b.addEventListener('click', () => {
+    location.hash = `#/heute/${addDays(date, Number(b.dataset.nav))}`;
+  }));
+  $('#d', root).addEventListener('change', (e) => { if (e.target.value) location.hash = `#/heute/${e.target.value}`; });
+
+  $('#morning', root).addEventListener('click', async (e) => {
+    const v = e.target.closest('button')?.dataset.v;
+    if (!v) return;
+    await update(() => {}, false);
+    const prev = addDays(date, -1);
+    const pd = structuredClone(S.days[prev] || { date: prev });
+    pd.morning = pd.morning === v ? null : v;
+    await saveDay(pd);
+    draw();
+  });
+
+  $('#pain', root).addEventListener('click', (e) => {
+    const v = e.target.closest('button')?.dataset.v;
+    if (v != null) update((d) => { d.pain = Number(v); });
+  });
+  $('#painClear', root)?.addEventListener('click', () => update((d) => { d.pain = null; }));
+
+  $('#loc', root).addEventListener('click', (e) => {
+    const v = e.target.closest('button')?.dataset.v;
+    if (v) update((d) => { d.painLoc = toggle(d.painLoc, v); });
+  });
+  $('#act', root).addEventListener('click', (e) => {
+    const v = e.target.closest('button')?.dataset.v;
+    if (v) update((d) => { d.activities = toggle(d.activities, v); });
+  });
+
+  $$('[data-yn]', root).forEach((g) => g.addEventListener('click', (e) => {
+    const v = e.target.closest('button')?.dataset.v;
+    if (v == null) return;
+    const key = g.dataset.yn;
+    const val = v === 'true';
+    update((d) => { d[key] = d[key] === val ? null : val; });
+  }));
+
+  $$('[data-alarm]', root).forEach((cb) => cb.addEventListener('change', () => {
+    update((d) => { d.alarms = { ...(d.alarms || {}), [cb.dataset.alarm]: cb.checked }; });
+    if (cb.checked) toast('Warnzeichen gespeichert – bitte Arzt oder Physio kontaktieren');
+  }));
+
+  for (const inp of [...$$('[data-num]', root), $('#sleepH', root), $('#sleepM', root), $('#note', root)]) {
+    inp.addEventListener('input', saveText);
+  }
+}
+
+function toggle(arr = [], v) {
+  return arr.includes(v) ? arr.filter((x) => x !== v) : [...arr, v];
+}

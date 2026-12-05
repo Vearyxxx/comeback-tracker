@@ -1,0 +1,446 @@
+// Physio-Bericht, „Für Claude zusammenfassen“, Export/Import (JSON, CSV) und Garmin-CSV-Import.
+// Leere Felder bleiben leer und fließen nicht in Durchschnitte ein.
+
+import { S, getPhotos, replaceAll, saveDay, setMeta } from './store.js';
+import {
+  isoDate, addDays, dateRange, fmtDate, fmtNum, fmtMin, avg, blobToDataUrl, dataUrlToBlob, weekStart,
+} from './utils.js';
+import {
+  ampel, alarmsOf, morningLabel, BASELINE, AMPEL_LABEL, loadHints, LOCATIONS,
+} from './logic.js';
+import { sessionsDesc, entrySummary, cardioSummary } from './progress.js';
+import { currentPhase, criterionState } from './views/phases.js';
+import { dayTotals, mealsOf } from './views/nutrition.js';
+
+/** "E 120 · KH 300 · F 80 g · 2600 kcal (3/3 Mahlzeiten)" oder null */
+function nutritionText(date) {
+  const t = dayTotals(date);
+  if (!t.count) return null;
+  if (!t.counted) return `${t.count} Mahlzeiten ohne Werte`;
+  return `E ${Math.round(t.protein)} · KH ${Math.round(t.carbs)} · F ${Math.round(t.fat)} g · ${Math.round(t.kcal)} kcal (${t.counted}/${t.count} Mahlzeiten)`;
+}
+
+const A = { green: 'G', yellow: 'Y', red: 'R' };
+const locText = (d) => (d.painLoc || []).map((v) => LOCATIONS.find((l) => l.v === v)?.label || v).join('/');
+
+function periodData(nDays) {
+  const to = isoDate();
+  const from = addDays(to, -(nDays - 1));
+  const dates = dateRange(from, to);
+  const days = dates.map((d) => S.days[d]).filter(Boolean);
+  const sessions = sessionsDesc().filter((s) => s.date >= from && s.date <= to).reverse();
+  const progs = S.progressions.filter((p) => p.date >= from && p.date <= to);
+  const weights = Object.values(S.weeks).filter((w) => (w.date || w.week) >= from).sort((a, b) => (a.week < b.week ? -1 : 1));
+  return { from, to, dates, days, sessions, progs, weights };
+}
+
+function avgLine(days) {
+  const parts = [];
+  const add = (label, key, base, unit = '', f = (v) => fmtNum(v, 0)) => {
+    const v = days.map((d) => d[key]).filter((x) => x != null);
+    if (v.length) parts.push(`${label} ${f(avg(v))}${unit} (Basis ${f(base)}${unit}, n=${v.length})`);
+  };
+  add('Ruhepuls', 'rhr', BASELINE.rhr);
+  add('HRV', 'hrv', BASELINE.hrv, ' ms');
+  add('Schlaf', 'sleepMin', BASELINE.sleepMin, '', fmtMin);
+  add('Sleep Score', 'sleepScore', BASELINE.sleepScore);
+  add('Stress', 'stress', BASELINE.stress);
+  const bb = days.map((d) => d.bodyBattery).filter((x) => x != null);
+  if (bb.length) parts.push(`Body Battery ${fmtNum(avg(bb), 0)} (n=${bb.length})`);
+  return parts;
+}
+
+function sessionLines(sessions) {
+  const out = [];
+  for (const s of sessions) {
+    const head = `${fmtDate(s.date)} ${s.name}${s.duration ? ` (${s.duration} min)` : ''}`;
+    if (s.kind === 'cardio') {
+      out.push(`${head}: ${cardioSummary(s)}`);
+    } else {
+      out.push(`${head}`);
+      for (const e of s.exercises) out.push(`   ${e.name}: ${entrySummary(e)}`);
+    }
+    if (s.note) out.push(`   Notiz: ${s.note}`);
+  }
+  return out;
+}
+
+function phaseLines() {
+  const p = currentPhase();
+  const lines = [`Phase ${p.id} – ${p.name}${p.startedAt ? ` (seit ${fmtDate(p.startedAt)})` : ''}`];
+  for (const c of p.criteria) lines.push(`   [${criterionState(c).done ? 'x' : ' '}] ${c.text}`);
+  lines.push(`   [${p.physioOk ? 'x' : ' '}] Okay der Physiotherapeutin`);
+  return lines;
+}
+
+// =====================================================================
+// Physio-Bericht (14 Tage)
+// =====================================================================
+export function physioReport() {
+  const P = periodData(14);
+  const L = [];
+  L.push('PHYSIO-BERICHT – Knie rechts');
+  L.push(`Zeitraum: ${fmtDate(P.from)} – ${fmtDate(P.to)} (14 Tage), erstellt ${fmtDate(isoDate())}`);
+  L.push('');
+  L.push('AKTUELLE PHASE');
+  L.push(...phaseLines());
+
+  // Ampel
+  const counts = { green: 0, yellow: 0, red: 0 };
+  const seq = P.dates.map((d) => {
+    const a = ampel(S.days[d]);
+    if (a.color) counts[a.color]++;
+    return `${fmtDate(d, { day: '2-digit', month: '2-digit' })} ${a.color ? A[a.color] + (a.provisional ? '?' : '') : '–'}`;
+  });
+  const pains = P.days.map((d) => d.pain).filter((x) => x != null);
+  L.push('');
+  L.push('KNIE-AMPEL');
+  L.push(`Grün ${counts.green} · Gelb ${counts.yellow} · Rot ${counts.red} · ohne Eintrag ${14 - counts.green - counts.yellow - counts.red}  (G/Y/R, ? = Morgen-Check fehlt)`);
+  L.push(`Verlauf: ${seq.join(' | ')}`);
+  if (pains.length) L.push(`Knie-Schmerz (Abend): Ø ${fmtNum(avg(pains), 1)} · max ${Math.max(...pains)} · erfasst an ${pains.length} Tagen`);
+  const sw = P.days.filter((d) => d.swelling === true).length;
+  const limp = P.days.filter((d) => d.limp === true).length;
+  L.push(`Schwellung an ${sw} Tagen · Hinken an ${limp} Tagen`);
+  const locs = {};
+  P.days.forEach((d) => (d.painLoc || []).forEach((l) => { locs[l] = (locs[l] || 0) + 1; }));
+  if (Object.keys(locs).length) L.push(`Schmerzort: ${Object.entries(locs).map(([k, v]) => `${LOCATIONS.find((l) => l.v === k)?.label || k} ${v}×`).join(', ')}`);
+
+  // Training
+  L.push('');
+  L.push(`TRAININGSEINHEITEN (${P.sessions.length})`);
+  L.push(...(P.sessions.length ? sessionLines(P.sessions) : ['keine']));
+
+  // Steigerungen
+  L.push('');
+  L.push('STEIGERUNGEN');
+  const acc = P.progs.filter((p) => p.status === 'accepted');
+  L.push(...(acc.length ? acc.map((p) => `${fmtDate(p.date)} ${p.name}: ${p.text}`) : ['keine']));
+
+  // Auffälligkeiten
+  const flags = [];
+  const recoveryDays = [];
+  for (const d of P.dates) {
+    if (loadHints(S.days, d).length) recoveryDays.push(fmtDate(d, { day: '2-digit', month: '2-digit' }));
+  }
+  if (recoveryDays.length) flags.push(`Erholung schwach (wenig Schlaf bzw. HRV niedrig + Ruhepuls hoch) an ${recoveryDays.length} Tagen: ${recoveryDays.join(', ')}`);
+  for (const d of P.dates) {
+    const day = S.days[d];
+    if (!day) continue;
+    const a = ampel(day);
+    const al = alarmsOf(day);
+    if (al.length) flags.push(`${fmtDate(d)} WARNZEICHEN: ${al.map((x) => x.label).join(', ')}`);
+    if (a.color === 'red') flags.push(`${fmtDate(d)} Rot: ${a.reasons.join(', ')}${day.activities?.length ? ` · Tag: ${day.activities.join(', ')}` : ''}${day.note ? ` · Notiz: ${day.note}` : ''}`);
+    else if (day.morning === 'worse') flags.push(`${fmtDate(d)} morgens danach etwas schlechter${day.activities?.length ? ` (Tag: ${day.activities.join(', ')})` : ''}`);
+  }
+  for (const s of P.sessions) {
+    for (const e of s.exercises || []) {
+      const mx = Math.max(-1, ...e.sets.map((x) => x.pain ?? -1));
+      if (mx >= 3) flags.push(`${fmtDate(s.date)} ${e.name}: Knie-Schmerz ${mx} während der Übung`);
+    }
+  }
+  L.push('');
+  L.push('AUFFÄLLIGKEITEN');
+  L.push(...(flags.length ? flags : ['keine']));
+
+  // Erholung & Gewicht
+  const al = avgLine(P.days);
+  L.push('');
+  L.push('ERHOLUNG (Garmin, Ø im Zeitraum)');
+  L.push(al.length ? al.join(' · ') : 'keine Werte erfasst');
+  const lastW = Object.values(S.weeks).sort((a, b) => (a.week < b.week ? 1 : -1))[0];
+  if (lastW) L.push(`Gewicht: ${fmtNum(lastW.weight, 1)} kg (${fmtDate(lastW.date || lastW.week)})`);
+
+  const notes = P.days.filter((d) => d.note).map((d) => `${fmtDate(d.date)}: ${d.note}`);
+  if (notes.length) {
+    L.push('');
+    L.push('NOTIZEN');
+    L.push(...notes);
+  }
+  L.push('');
+  L.push('Selbst erfasste Daten. Keine medizinische Bewertung.');
+  return L.join('\n');
+}
+
+// =====================================================================
+// Für Claude zusammenfassen (2 oder 4 Wochen)
+// =====================================================================
+export function claudeSummary(weeks) {
+  const P = periodData(weeks * 7);
+  const L = [];
+  L.push(`Hier ist mein Comeback-Tracker der letzten ${weeks} Wochen (${P.from} bis ${P.to}). Bitte bewerte den Verlauf und schlag konkrete Verbesserungen für die nächsten 2 Wochen vor (Training, Steigerung, Erholung, Ernährung). Freigaben für Laufen, Sprünge und Fußball entscheidet meine Physiotherapeutin.`);
+  L.push('');
+  L.push('PROFIL');
+  L.push(S.meta.profile || '');
+  L.push('');
+  L.push('PHASE');
+  L.push(...phaseLines());
+  L.push('');
+  L.push('LEGENDE: Ampel G/Y/R (? = vorläufig, Morgen-Check fehlt) · S = Knie-Schmerz abends 0–10 · M = Morgen-Check am Folgetag · RP = Ruhepuls · HRV ms · SS = Sleep Score · Schlaf h:mm · St = Stress · BB = Body Battery · Essen = Tagessumme Eiweiß/Kohlenhydrate/Fett (geschätzt, nur eingetragene Mahlzeiten). Fehlende Werte = nicht erfasst.');
+  L.push('');
+  L.push('TAGE');
+  for (const date of P.dates) {
+    const d = S.days[date];
+    if (!d) { L.push(`${date} –${nutritionText(date) ? ` | Essen: ${nutritionText(date)}` : ''}`); continue; }
+    const a = ampel(d);
+    const f = [];
+    f.push(a.color ? A[a.color] + (a.provisional ? '?' : '') : '-');
+    const knee = [];
+    if (d.pain != null) knee.push(`S${d.pain}${d.painLoc?.length ? ` ${locText(d)}` : ''}`);
+    if (d.swelling) knee.push('Schwellung');
+    if (d.limp) knee.push('Hinken');
+    const al = alarmsOf(d);
+    if (al.length) knee.push(`WARNZEICHEN: ${al.map((x) => x.label).join(', ')}`);
+    if (d.morning) knee.push(`M: ${morningLabel(d.morning)}`);
+    if (knee.length) f.push(knee.join(', '));
+    if (d.activities?.length) f.push(d.activities.join(', '));
+    const g = [];
+    if (d.rhr != null) g.push(`RP${d.rhr}`);
+    if (d.hrv != null) g.push(`HRV${d.hrv}`);
+    if (d.sleepScore != null) g.push(`SS${d.sleepScore}`);
+    if (d.sleepMin != null) g.push(`Schlaf ${Math.floor(d.sleepMin / 60)}:${String(d.sleepMin % 60).padStart(2, '0')}`);
+    if (d.stress != null) g.push(`St${d.stress}`);
+    if (d.bodyBattery != null) g.push(`BB${d.bodyBattery}`);
+    if (g.length) f.push(g.join(' '));
+    const nut = nutritionText(date);
+    if (nut) f.push(`Essen: ${nut}`);
+    if (d.note) f.push(`"${d.note.replace(/\s+/g, ' ')}"`);
+    L.push(`${date} ${f.join(' | ')}`);
+  }
+  L.push('');
+  L.push(`TRAININGS (${P.sessions.length})`);
+  L.push(...(P.sessions.length ? sessionLines(P.sessions) : ['keine']));
+  L.push('');
+  L.push('STEIGERUNGSVORSCHLÄGE');
+  L.push(...(P.progs.length ? P.progs.map((p) => `${p.date} ${p.name}: ${p.text} → ${p.status === 'accepted' ? 'übernommen' : 'abgelehnt'}`) : ['keine']));
+  L.push('');
+  L.push('ERNÄHRUNG (Mahlzeiten, Nährwerte geschätzt)');
+  const mealDays = P.dates.filter((d) => mealsOf(d).length);
+  if (!mealDays.length) L.push('nicht erfasst');
+  for (const d of mealDays) {
+    const parts = mealsOf(d).map((m) => {
+      const v = m.protein != null ? ` (E${m.protein}/KH${m.carbs ?? '?'}/F${m.fat ?? '?'})` : '';
+      return `${m.type || 'Mahlzeit'}${m.desc ? `: ${m.desc.replace(/\s+/g, ' ')}` : m.items?.length ? `: ${m.items.map((i) => i.name).join(', ')}` : ''}${v}`;
+    });
+    L.push(`${d} ${parts.join(' · ')}`);
+  }
+  L.push('');
+  L.push('GEWICHT (wöchentlich)');
+  L.push(P.weights.length ? P.weights.map((w) => `${w.date || w.week}: ${fmtNum(w.weight, 1)} kg`).join(' · ') : 'nicht erfasst');
+  L.push('');
+  L.push('KENNZAHLEN');
+  const counts = { green: 0, yellow: 0, red: 0 };
+  P.dates.forEach((d) => { const c = ampel(S.days[d]).color; if (c) counts[c]++; });
+  L.push(`Ampel: ${Object.entries(counts).map(([k, v]) => `${AMPEL_LABEL[k]} ${v}`).join(', ')}, ohne Eintrag ${P.dates.length - counts.green - counts.yellow - counts.red}`);
+  const al = avgLine(P.days);
+  if (al.length) L.push(`Ø ${al.join(' · ')}`);
+  const perWeek = {};
+  P.sessions.forEach((s) => { const w = weekStart(s.date); perWeek[w] = (perWeek[w] || 0) + 1; });
+  if (P.sessions.length) L.push(`Einheiten pro Woche: ${Object.entries(perWeek).map(([w, n]) => `ab ${w}: ${n}`).join(', ')}`);
+  return L.join('\n');
+}
+
+// =====================================================================
+// JSON-Backup
+// =====================================================================
+export async function exportJson(withPhotos = true) {
+  const photos = withPhotos
+    ? await Promise.all((await getPhotos()).map(async (p) => ({ id: p.id, date: p.date, added: p.added, dataUrl: await blobToDataUrl(p.blob) })))
+    : [];
+  const data = {
+    app: 'comeback-tracker',
+    version: 1,
+    exportedAt: new Date().toISOString(),
+    days: Object.values(S.days),
+    sessions: S.sessions,
+    templates: S.templates,
+    weeks: Object.values(S.weeks),
+    progressions: S.progressions,
+    meals: S.meals,
+    // API-Schlüssel kommt nie ins Backup
+    meta: Object.fromEntries(Object.entries(S.meta).filter(([k]) => !['lastBackup', 'aiKey'].includes(k))),
+    photos,
+  };
+  await setMeta('lastBackup', isoDate());
+  return JSON.stringify(data, null, 1);
+}
+
+export async function importJson(text) {
+  const data = JSON.parse(text);
+  if (data.app !== 'comeback-tracker') throw new Error('Das ist keine Sicherung dieser App.');
+  const photos = [];
+  for (const p of data.photos || []) {
+    photos.push({ id: p.id, date: p.date, added: p.added, blob: await dataUrlToBlob(p.dataUrl) });
+  }
+  const keep = { aiKey: S.meta.aiKey, aiEnabled: S.meta.aiEnabled };
+  await replaceAll({ ...data, photos });
+  for (const [k, v] of Object.entries(keep)) if (v != null) await setMeta(k, v);
+  if (data.exportedAt) await setMeta('lastBackup', isoDate(new Date(data.exportedAt)));
+}
+
+// =====================================================================
+// CSV-Export (Semikolon, Dezimalkomma – öffnet sauber in Excel/Numbers auf Deutsch)
+// =====================================================================
+function csv(rows) {
+  const cell = (v) => {
+    if (v == null) return '';
+    const s = typeof v === 'number' ? String(v).replace('.', ',') : String(v);
+    return /[;"\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+  };
+  return `﻿${rows.map((r) => r.map(cell).join(';')).join('\r\n')}`;
+}
+
+export function csvDays() {
+  const rows = [['Datum', 'Ampel', 'vorläufig', 'Knie-Schmerz', 'Ort', 'Schwellung', 'Hinken', 'Warnzeichen', 'Morgen-Check (Folgetag)', 'Aktivitäten', 'Ruhepuls', 'HRV', 'Sleep Score', 'Schlaf (min)', 'Stress', 'Body Battery', 'Notiz']];
+  for (const d of Object.values(S.days).sort((a, b) => (a.date < b.date ? -1 : 1))) {
+    const a = ampel(d);
+    const yn = (v) => (v === true ? 'ja' : v === false ? 'nein' : null);
+    rows.push([d.date, a.color ? AMPEL_LABEL[a.color] : null, a.color ? (a.provisional ? 'ja' : 'nein') : null, d.pain, locText(d) || null,
+      yn(d.swelling), yn(d.limp), alarmsOf(d).map((x) => x.label).join(', ') || null, d.morning ? morningLabel(d.morning) : null,
+      (d.activities || []).join(', ') || null, d.rhr, d.hrv, d.sleepScore, d.sleepMin, d.stress, d.bodyBattery, d.note]);
+  }
+  return csv(rows);
+}
+
+export function csvTraining() {
+  const rows = [['Datum', 'Einheit', 'Übung', 'Satz', 'kg', 'Wdh.', 'Sek.', 'Knie-Schmerz', 'Dauer (min)', 'Art', 'Intervalle', 'Ø Puls', 'Notiz']];
+  for (const s of sessionsDesc().reverse()) {
+    if (s.kind === 'cardio') {
+      const c = s.cardio || {};
+      rows.push([s.date, s.name, null, null, null, null, null, c.pain, c.minutes, c.mode, c.intervals, c.avgHr, s.note]);
+      continue;
+    }
+    for (const e of s.exercises) {
+      e.sets.forEach((x, i) => rows.push([s.date, s.name, e.name, i + 1, x.weight, x.reps, x.secs, x.pain, s.duration, null, null, null, i === 0 ? s.note : null]));
+    }
+  }
+  return csv(rows);
+}
+
+export function csvNutrition() {
+  const rows = [['Datum', 'Uhrzeit', 'Mahlzeit', 'Beschreibung', 'Lebensmittel (Schätzung)', 'Eiweiß (g)', 'Kohlenhydrate (g)', 'Fett (g)', 'kcal', 'Quelle', 'Sicherheit']];
+  const src = { ki: 'Claude', 'ki-korrigiert': 'Claude, korrigiert', manuell: 'manuell' };
+  for (const m of [...S.meals].sort((a, b) => (`${a.date}${a.time || ''}` < `${b.date}${b.time || ''}` ? -1 : 1))) {
+    rows.push([m.date, m.time || null, m.type, m.desc || null, (m.items || []).map((i) => `${i.name} (${i.amount})`).join(', ') || null,
+      m.protein, m.carbs, m.fat, m.kcal, src[m.source] || null, m.confidence || null]);
+  }
+  return csv(rows);
+}
+
+export function csvWeights() {
+  const rows = [['Woche ab', 'gemessen am', 'Gewicht (kg)']];
+  for (const w of Object.values(S.weeks).sort((a, b) => (a.week < b.week ? -1 : 1))) rows.push([w.week, w.date, w.weight]);
+  return csv(rows);
+}
+
+// =====================================================================
+// Garmin-Connect-CSV-Import (experimentell)
+// Erkennt Spalten anhand der Überschrift (deutsch/englisch). Füllt nur leere Felder, überschreibt nichts.
+// =====================================================================
+function parseCsv(text) {
+  text = text.replace(/^﻿/, '');
+  const first = text.split(/\r?\n/)[0];
+  const delim = (first.match(/;/g) || []).length > (first.match(/,/g) || []).length ? ';' : first.includes('\t') ? '\t' : ',';
+  const rows = [];
+  let row = [];
+  let cell = '';
+  let q = false;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (q) {
+      if (ch === '"' && text[i + 1] === '"') { cell += '"'; i++; } else if (ch === '"') q = false; else cell += ch;
+    } else if (ch === '"') q = true;
+    else if (ch === delim) { row.push(cell); cell = ''; } else if (ch === '\n' || ch === '\r') {
+      if (ch === '\r' && text[i + 1] === '\n') i++;
+      row.push(cell); rows.push(row); row = []; cell = '';
+    } else cell += ch;
+  }
+  if (cell || row.length) { row.push(cell); rows.push(row); }
+  return rows.filter((r) => r.some((c) => c.trim()));
+}
+
+const COLS = {
+  date: /^(datum|date|tag|day|kalenderdatum|calendar date)$|datum|date/i,
+  rhr: /ruhepuls|ruheherzfrequenz|resting heart|resting hr|^rhr/i,
+  hrv: /hrv/i,
+  sleepScore: /sleep score|schlafwert|schlaf-?score|schlafindex|^score$|^punkte(stand)?$|qualität|quality/i,
+  sleepMin: /schlafdauer|sleep duration|^dauer$|^duration$|total sleep|gesamtschlaf/i,
+  stress: /stress/i,
+  bodyBattery: /body ?battery/i,
+};
+
+function parseDateFlexible(s) {
+  s = s.trim();
+  let m = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
+  if (m) return `${m[1]}-${m[2].padStart(2, '0')}-${m[3].padStart(2, '0')}`;
+  m = s.match(/^(\d{1,2})\.(\d{1,2})\.(\d{2,4})/);
+  if (m) return `${m[3].length === 2 ? `20${m[3]}` : m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}`;
+  m = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})/);
+  if (m) return `${m[3]}-${m[1].padStart(2, '0')}-${m[2].padStart(2, '0')}`; // US-Format
+  const t = Date.parse(s);
+  return Number.isNaN(t) ? null : isoDate(new Date(t));
+}
+
+function parseNumber(s) {
+  const m = String(s).replace(/\./g, (x, i, str) => (/,\d/.test(str) ? '' : x)).replace(',', '.').match(/-?\d+(\.\d+)?/);
+  return m ? Number(m[0]) : null;
+}
+
+/** "7h 12min", "7:12", "7 Std. 12 Min.", "432" (min), "7,2" (h) → Minuten */
+function parseDuration(s) {
+  s = String(s).trim();
+  if (!s || s === '--') return null;
+  let m = s.match(/(\d+)\s*(h|std)[^\d]*(\d+)?/i);
+  if (m) return Number(m[1]) * 60 + Number(m[3] || 0);
+  m = s.match(/^(\d{1,2}):(\d{2})(:\d{2})?$/);
+  if (m) return Number(m[1]) * 60 + Number(m[2]);
+  const n = parseNumber(s);
+  if (n == null) return null;
+  return n <= 24 ? Math.round(n * 60) : Math.round(n);
+}
+
+export function garminPreview(text) {
+  const rows = parseCsv(text);
+  if (rows.length < 2) throw new Error('Keine Datenzeilen gefunden.');
+  const head = rows[0].map((h) => h.trim());
+  const map = {};
+  for (const [key, re] of Object.entries(COLS)) {
+    const idx = head.findIndex((h, i) => re.test(h) && !Object.values(map).includes(i));
+    if (idx >= 0) map[key] = idx;
+  }
+  if (map.date == null) {
+    const idx = rows[1].findIndex((c) => parseDateFlexible(c));
+    if (idx >= 0) map.date = idx;
+  }
+  if (map.date == null) throw new Error('Keine Datumsspalte erkannt.');
+  const records = [];
+  for (const r of rows.slice(1)) {
+    const date = parseDateFlexible(r[map.date] || '');
+    if (!date) continue;
+    const rec = { date };
+    for (const key of Object.keys(COLS)) {
+      if (key === 'date' || map[key] == null) continue;
+      const raw = r[map[key]];
+      if (raw == null || raw.trim() === '' || raw.trim() === '--') continue;
+      const v = key === 'sleepMin' ? parseDuration(raw) : parseNumber(raw);
+      if (v != null) rec[key] = key === 'sleepMin' ? v : Math.round(v);
+    }
+    if (Object.keys(rec).length > 1) records.push(rec);
+  }
+  return { columns: Object.fromEntries(Object.entries(map).map(([k, i]) => [k, head[i]])), records };
+}
+
+export async function garminApply(records) {
+  let filled = 0;
+  for (const rec of records) {
+    const day = structuredClone(S.days[rec.date] || { date: rec.date });
+    let changed = false;
+    for (const [k, v] of Object.entries(rec)) {
+      if (k === 'date' || day[k] != null) continue;
+      day[k] = v;
+      changed = true;
+      filled++;
+    }
+    if (changed) await saveDay(day);
+  }
+  return filled;
+}
