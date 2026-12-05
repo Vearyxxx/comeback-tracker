@@ -1,1 +1,140 @@
-# comeback-tracker
+# Comeback-Tracker
+
+Mobile Web-App (PWA) für Training, Knie, Erholung und Gewicht – auf Deutsch, im Dark Mode, offline nutzbar.
+**Alle Daten bleiben lokal auf dem Gerät** (IndexedDB). Kein Login, kein Server, keine Cloud.
+
+> Die App gibt keine medizinischen Freigaben. „Steigern“ ist ein Vorschlag; vor Laufen, Sprüngen,
+> Richtungswechseln und Fußball entscheidet die Physiotherapeutin.
+
+## Funktionen
+
+| Bereich | Inhalt |
+|---|---|
+| **Heute** | Tages-Check in < 60 s: Knie-Schmerz 0–10, Ort, Schwellung, Hinken, Warnzeichen, Aktivitäten, Notiz, Garmin-Werte. Morgen-Check für den Vortag. Automatisches Speichern. |
+| **Knie-Ampel** | Grün / Gelb / Rot aus dem Tages-Check + Morgen-Check. Ohne Morgen-Check „vorläufig“. Rot > 7 Tage → „Physio kontaktieren“. Warnzeichen → sofort „Arzt oder Physio kontaktieren“. |
+| **Training** | Vorlagen Kraft A, Kraft B, Indoorbike (bearbeitbar). Pro Satz kg, Wdh./Sek., Knie-Schmerz. Letzte Werte als Platzhalter. Steigerungsvorschlag nach 2 Einheiten oben + Ampel grün (max. 1× pro Übung und Woche). |
+| **Essen** | Mahlzeit per Foto und/oder Text. Optional schätzt Claude sofort Eiweiß, Kohlenhydrate, Fett und kcal (eigener API-Schlüssel nötig). Werte korrigierbar oder manuell. Tagessumme, g Eiweiß pro kg, optionale Tagesziele. |
+| **Verlauf** | Ampel-Kalender, Diagramme 4/12 Wochen (Schmerz, Ruhepuls, HRV, Schlaf, Gewicht, Einheiten/Woche), Hinweis „heute leichter trainieren“. |
+| **Phasen** | 5 Phasen mit bearbeitbaren Kriterien. Physio-Okay ist immer ein eigenes Häkchen. |
+| **Mehr** | Wochen-Check (Gewicht, Essensfotos), Physio-Bericht (Text + PDF), „Für Claude zusammenfassen“, JSON-Backup/-Wiederherstellung, CSV-Export, Garmin-CSV-Import (experimentell). |
+
+## Lokal starten (am PC)
+
+Voraussetzung: Node.js (ist installiert). Im Ordner `comeback-tracker`:
+
+```powershell
+node serve.mjs
+```
+
+Dann im Browser <http://localhost:8080> öffnen. (Einfaches Doppelklicken auf `index.html` funktioniert nicht, weil Browser JavaScript-Module von `file://` blockieren.)
+
+## Aufs iPhone bringen (GitHub Pages, kostenlos)
+
+Das iPhone braucht für eine Offline-App eine **HTTPS-Adresse**. GitHub Pages liefert die kostenlos.
+Wichtig: Auf GitHub liegt nur der **Programmcode** – deine Gesundheitsdaten bleiben auf dem Handy.
+
+### Einmalig einrichten
+
+1. Konto auf <https://github.com> anlegen (falls noch keins).
+2. Rechts oben **+ → New repository**: Name z. B. `comeback-tracker`, **Public** (für kostenloses Pages nötig), *Create repository*.
+3. Auf der Repo-Seite **„uploading an existing file“** klicken und **den Inhalt** des Ordners `comeback-tracker` hineinziehen
+   (`index.html`, `manifest.webmanifest`, `sw.js`, Ordner `css`, `js`, `icons`). *Commit changes*.
+   - Ordner per Drag & Drop gehen im Browser (Chrome/Edge). Alternativ GitHub Desktop verwenden.
+4. **Settings → Pages**: *Source* = „Deploy from a branch“, *Branch* = `main`, Ordner `/ (root)`, *Save*.
+5. Nach 1–2 Minuten ist die App erreichbar unter `https://DEIN-NAME.github.io/comeback-tracker/`.
+
+### Auf dem iPhone installieren
+
+1. Die Adresse in **Safari** öffnen (nicht Chrome).
+2. **Teilen-Symbol → „Zum Home-Bildschirm“**.
+3. Ab jetzt **nur noch über das Symbol am Home-Bildschirm** öffnen.
+   Safari und die installierte App haben **getrennte Speicher** – Daten, die du im Safari-Tab einträgst, siehst du in der App nicht.
+
+### Updates einspielen
+
+Geänderte Dateien wieder auf GitHub hochladen (gleiche Namen überschreiben). Die App holt sich die neue Version im Hintergrund;
+sie ist nach dem **zweiten** Öffnen aktiv. Für ein sofortiges, sauberes Update in `sw.js` die Zeile `const VERSION = 'v1'` hochzählen (`'v2'` …)
+und neue Dateien in die Liste `ASSETS` eintragen.
+
+### Alternative: Netlify Drop
+
+Auf <https://app.netlify.com/drop> den Ordner `comeback-tracker` ziehen → sofort ein HTTPS-Link. Ohne Konto läuft der Link nach einiger Zeit ab.
+
+### Was auf GitHub öffentlich ist
+
+Kostenloses GitHub Pages braucht ein öffentliches Repository: **jeder kann den Code lesen**. Deshalb steht im Code nur eine
+Profil-Vorlage. Deinen echten Profiltext (Befund, Verein usw.) trägst du in der App unter *Mehr → Profil-Text für Claude* ein –
+der bleibt auf dem Handy. Im Code sichtbar bleiben nur allgemeine Grenzwerte (z. B. Ausgangs-Ruhepuls, Gewichtsziel).
+
+## Ernährung: automatische Schätzung einrichten (optional)
+
+1. Auf <https://console.anthropic.com> ein Konto anlegen (getrennt von claude.ai) und unter *Billing* etwas Guthaben aufladen (z. B. 5 $).
+2. *API Keys → Create Key*, den Schlüssel (`sk-ant-…`) kopieren.
+3. In der App: *Essen → Automatische Schätzung (Claude)* → Schlüssel einfügen → *Speichern*.
+
+Danach wird jede neue Mahlzeit sofort geschätzt (Modell Claude Opus 5.5, ca. 1–3 Cent pro Foto).
+Gesendet werden **nur Foto und Beschreibung der Mahlzeit** an Anthropic – keine Knie-, Trainings- oder Garmin-Daten.
+Der Schlüssel liegt nur auf dem Gerät und landet nicht im JSON-Backup. Am besten im Console-Konto ein monatliches Ausgabenlimit setzen.
+Ohne Schlüssel funktioniert alles andere; die Werte trägst du dann selbst ein.
+
+Die Werte sind **Schätzungen** – Portionsgrößen und verstecktes Fett (Öl, Soßen) sind auf Fotos schwer zu erkennen.
+Eine kurze Beschreibung („200 g Reis, mit Öl gebraten“) macht die Schätzung deutlich genauer.
+
+## Backups – bitte ernst nehmen
+
+Die Daten liegen nur im Speicher der App auf dem iPhone. Wenn du die App vom Home-Bildschirm löschst oder iOS den Speicher
+räumt, sind sie weg. Deshalb **alle 1–2 Wochen**: *Mehr → Komplett-Backup (JSON) speichern* → in „Dateien“/iCloud ablegen.
+Der Verlauf erinnert dich, wenn das letzte Backup älter als 14 Tage ist. Wiederherstellen: *Mehr → Backup wiederherstellen*.
+
+## Logik im Überblick
+
+**Knie-Ampel** (`js/logic.js → ampel`)
+- **Rot**: Schmerz ≥ 5, Schwellung, Hinken, morgens *deutlich schlechter* oder ein Warnzeichen
+- **Gelb**: Schmerz 3–4, morgens *etwas schlechter*, oder morgens noch spürbar (besser/gleich bei Schmerz > 0)
+- **Grün**: Schmerz 0–2 und morgens schmerzfrei
+- Ohne Morgen-Check ist Grün/Gelb **vorläufig**. Ohne Schmerzwert und ohne Morgen-Check gibt es keine Ampel.
+
+**Heute leichter trainieren** (`loadHints`): in 2 der letzten 3 Tage < 6 h Schlaf, **oder** an 2 der letzten 3 Tage HRV < 57 ms **und** gleichzeitig Ruhepuls > 67.
+Kein Garmin-„Überbelastung“-Alarm – in Phase 1 zählt die Knie-Ampel.
+
+**Steigerungsvorschlag** (`js/progress.js`): Die letzten 2 Einheiten einer Übung (nach der letzten Steigerung) haben alle Soll-Sätze am oberen Ende
+geschafft, Knie-Schmerz in der Übung ≤ 2, Ampel an beiden Tagen grün → „+2,5–5 kg oder schwierigere Variante“. Übernehmen oder „Diese Woche nicht“;
+pro Übung höchstens ein Vorschlag pro Woche.
+
+**Keine erfundenen Werte**: Leere Felder bleiben leer, werden in Diagrammen nicht gezeichnet und in Durchschnitten nicht mitgezählt.
+
+Schwellen und Ausgangswerte stehen oben in `js/logic.js` (`BASELINE`, `THRESH`) und lassen sich dort anpassen.
+
+## Projektstruktur
+
+```
+comeback-tracker/
+├─ index.html              App-Gerüst + Tab-Leiste
+├─ manifest.webmanifest    PWA-Infos (Name, Icons)
+├─ sw.js                   Service Worker (offline)
+├─ serve.mjs               Mini-Server zum lokalen Testen
+├─ css/app.css             Styles (Dark Mode, mobil)
+├─ icons/                  App-Icons
+└─ js/
+   ├─ app.js               Start + Router
+   ├─ db.js                IndexedDB-Zugriff
+   ├─ store.js             Daten im Speicher + Speichern
+   ├─ logic.js             Ampel, Hinweise, Vorlagen, Phasen, Profil
+   ├─ progress.js          Letzte Werte, Steigerungsvorschläge
+   ├─ charts.js            SVG-Diagramme
+   ├─ reports.js           Berichte, Export/Import, Garmin-CSV
+   ├─ ai.js                Nährwert-Schätzung über die Claude API
+   └─ views/               Bildschirme (today, training, nutrition, dashboard, phases, week, more)
+```
+
+**Erweitern** – Beispiele:
+- Neue Phase-Kriterien (Lauf-Geh-Intervalle, Sprung-, Sprinttests): direkt in der App unter *Phasen → Bearbeiten*, oder Standardwerte in `DEFAULT_PHASES`.
+- Neue Trainingsart: in der App *Training → Vorlagen bearbeiten → + Kraft-/Ausdauer-Vorlage*.
+- Neue Aktivität für den Tages-Check: Liste `ACTIVITIES` in `js/logic.js`.
+- Neue Ansicht: Datei in `js/views/`, Route in `js/app.js` eintragen, Datei in `sw.js → ASSETS` ergänzen.
+
+## Garmin-CSV-Import (experimentell)
+
+Garmin Connect (Web) bietet bei einigen Berichten (z. B. Schlaf, HRV-Status, Stress) einen CSV-Export. Die App erkennt Spalten an der Überschrift
+(Datum, Ruhepuls, HRV, Sleep Score, Schlafdauer, Stress, Body Battery – deutsch oder englisch), zeigt die Zuordnung an und **füllt nur leere Felder**.
+Eine direkte Garmin- oder Apple-Health-Anbindung gibt es in Version 1 bewusst nicht.
