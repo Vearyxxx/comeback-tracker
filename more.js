@@ -1,12 +1,12 @@
 // Mehr: Wochen-Check, Berichte, Backup/Export, Garmin-Import, Profil, Hinweise.
 
-import { S, setMeta } from '../store.js';
+import { S, setMeta } from './store.js';
 import {
   $, esc, isoDate, download, copyText, toast, fmtDate, daysBetween,
-} from '../utils.js';
+} from './utils.js';
 import {
   physioReport, claudeSummary, exportJson, importJson, csvDays, csvTraining, csvWeights, csvNutrition, garminPreview, garminApply,
-} from '../reports.js';
+} from './reports.js';
 import { DISCLAIMER } from './common.js';
 
 let root;

@@ -37,9 +37,8 @@ Wichtig: Auf GitHub liegt nur der **Programmcode** – deine Gesundheitsdaten bl
 
 1. Konto auf <https://github.com> anlegen (falls noch keins).
 2. Rechts oben **+ → New repository**: Name z. B. `comeback-tracker`, **Public** (für kostenloses Pages nötig), *Create repository*.
-3. Auf der Repo-Seite **„uploading an existing file“** klicken und **den Inhalt** des Ordners `comeback-tracker` hineinziehen
-   (`index.html`, `manifest.webmanifest`, `sw.js`, Ordner `css`, `js`, `icons`). *Commit changes*.
-   - Ordner per Drag & Drop gehen im Browser (Chrome/Edge). Alternativ GitHub Desktop verwenden.
+3. Auf der Repo-Seite **„uploading an existing file“** klicken, im Ordner `comeback-tracker` **alle Dateien markieren** (Strg+A)
+   und hineinziehen. *Commit changes*. Die App hat bewusst keine Unterordner – so geht beim Hochladen nichts verloren.
 4. **Settings → Pages**: *Source* = „Deploy from a branch“, *Branch* = `main`, Ordner `/ (root)`, *Save*.
 5. Nach 1–2 Minuten ist die App erreichbar unter `https://DEIN-NAME.github.io/comeback-tracker/`.
 
@@ -52,7 +51,7 @@ Wichtig: Auf GitHub liegt nur der **Programmcode** – deine Gesundheitsdaten bl
 
 ### Updates einspielen
 
-Geänderte Dateien wieder auf GitHub hochladen (gleiche Namen überschreiben). Die App holt sich die neue Version im Hintergrund;
+Im Repository *Add file → Upload files*, wieder alle Dateien hineinziehen (gleiche Namen werden überschrieben). Die App holt sich die neue Version im Hintergrund;
 sie ist nach dem **zweiten** Öffnen aktiv. Für ein sofortiges, sauberes Update in `sw.js` die Zeile `const VERSION = 'v1'` hochzählen (`'v2'` …)
 und neue Dateien in die Liste `ASSETS` eintragen.
 
@@ -88,7 +87,7 @@ Der Verlauf erinnert dich, wenn das letzte Backup älter als 14 Tage ist. Wieder
 
 ## Logik im Überblick
 
-**Knie-Ampel** (`js/logic.js → ampel`)
+**Knie-Ampel** (`logic.js → ampel`)
 - **Rot**: Schmerz ≥ 5, Schwellung, Hinken, morgens *deutlich schlechter* oder ein Warnzeichen
 - **Gelb**: Schmerz 3–4, morgens *etwas schlechter*, oder morgens noch spürbar (besser/gleich bei Schmerz > 0)
 - **Grün**: Schmerz 0–2 und morgens schmerzfrei
@@ -97,41 +96,40 @@ Der Verlauf erinnert dich, wenn das letzte Backup älter als 14 Tage ist. Wieder
 **Heute leichter trainieren** (`loadHints`): in 2 der letzten 3 Tage < 6 h Schlaf, **oder** an 2 der letzten 3 Tage HRV < 57 ms **und** gleichzeitig Ruhepuls > 67.
 Kein Garmin-„Überbelastung“-Alarm – in Phase 1 zählt die Knie-Ampel.
 
-**Steigerungsvorschlag** (`js/progress.js`): Die letzten 2 Einheiten einer Übung (nach der letzten Steigerung) haben alle Soll-Sätze am oberen Ende
+**Steigerungsvorschlag** (`progress.js`): Die letzten 2 Einheiten einer Übung (nach der letzten Steigerung) haben alle Soll-Sätze am oberen Ende
 geschafft, Knie-Schmerz in der Übung ≤ 2, Ampel an beiden Tagen grün → „+2,5–5 kg oder schwierigere Variante“. Übernehmen oder „Diese Woche nicht“;
 pro Übung höchstens ein Vorschlag pro Woche.
 
 **Keine erfundenen Werte**: Leere Felder bleiben leer, werden in Diagrammen nicht gezeichnet und in Durchschnitten nicht mitgezählt.
 
-Schwellen und Ausgangswerte stehen oben in `js/logic.js` (`BASELINE`, `THRESH`) und lassen sich dort anpassen.
+Schwellen und Ausgangswerte stehen oben in `logic.js` (`BASELINE`, `THRESH`) und lassen sich dort anpassen.
 
 ## Projektstruktur
 
 ```
-comeback-tracker/
+comeback-tracker/          (alles in einer Ebene, keine Unterordner)
 ├─ index.html              App-Gerüst + Tab-Leiste
 ├─ manifest.webmanifest    PWA-Infos (Name, Icons)
 ├─ sw.js                   Service Worker (offline)
 ├─ serve.mjs               Mini-Server zum lokalen Testen
-├─ css/app.css             Styles (Dark Mode, mobil)
-├─ icons/                  App-Icons
-└─ js/
-   ├─ app.js               Start + Router
-   ├─ db.js                IndexedDB-Zugriff
-   ├─ store.js             Daten im Speicher + Speichern
-   ├─ logic.js             Ampel, Hinweise, Vorlagen, Phasen, Profil
-   ├─ progress.js          Letzte Werte, Steigerungsvorschläge
-   ├─ charts.js            SVG-Diagramme
-   ├─ reports.js           Berichte, Export/Import, Garmin-CSV
-   ├─ ai.js                Nährwert-Schätzung über die Claude API
-   └─ views/               Bildschirme (today, training, nutrition, dashboard, phases, week, more)
+├─ app.css                 Styles (Dark Mode, mobil)
+├─ icon-*.png              App-Icons
+├─ app.js                  Start + Router
+├─ db.js                   IndexedDB-Zugriff
+├─ store.js                Daten im Speicher + Speichern
+├─ logic.js                Ampel, Hinweise, Vorlagen, Phasen, Profil
+├─ progress.js             Letzte Werte, Steigerungsvorschläge
+├─ charts.js               SVG-Diagramme
+├─ reports.js              Berichte, Export/Import, Garmin-CSV
+├─ ai.js                   Nährwert-Schätzung über die Claude API
+└─ Bildschirme:            today, training, nutrition, dashboard, phases, week, more, common (.js)
 ```
 
 **Erweitern** – Beispiele:
 - Neue Phase-Kriterien (Lauf-Geh-Intervalle, Sprung-, Sprinttests): direkt in der App unter *Phasen → Bearbeiten*, oder Standardwerte in `DEFAULT_PHASES`.
 - Neue Trainingsart: in der App *Training → Vorlagen bearbeiten → + Kraft-/Ausdauer-Vorlage*.
-- Neue Aktivität für den Tages-Check: Liste `ACTIVITIES` in `js/logic.js`.
-- Neue Ansicht: Datei in `js/views/`, Route in `js/app.js` eintragen, Datei in `sw.js → ASSETS` ergänzen.
+- Neue Aktivität für den Tages-Check: Liste `ACTIVITIES` in `logic.js`.
+- Neue Ansicht: neue Datei anlegen, Route in `app.js` eintragen, Datei in `sw.js → ASSETS` ergänzen.
 
 ## Garmin-CSV-Import (experimentell)
 

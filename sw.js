@@ -3,33 +3,33 @@
 // Nach einem Update siehst du die neue Version beim übernächsten Öffnen.
 // Für ein sofortiges, sauberes Update: VERSION erhöhen.
 
-const VERSION = 'v2';
+const VERSION = 'v3';
 const CACHE = `comeback-${VERSION}`;
 const ASSETS = [
   './',
   './index.html',
   './manifest.webmanifest',
-  './css/app.css',
-  './js/app.js',
-  './js/db.js',
-  './js/utils.js',
-  './js/logic.js',
-  './js/store.js',
-  './js/progress.js',
-  './js/charts.js',
-  './js/reports.js',
-  './js/ai.js',
-  './js/views/nutrition.js',
-  './js/views/common.js',
-  './js/views/today.js',
-  './js/views/training.js',
-  './js/views/phases.js',
-  './js/views/dashboard.js',
-  './js/views/week.js',
-  './js/views/more.js',
-  './icons/icon-180.png',
-  './icons/icon-192.png',
-  './icons/icon-512.png',
+  './app.css',
+  './app.js',
+  './db.js',
+  './utils.js',
+  './logic.js',
+  './store.js',
+  './progress.js',
+  './charts.js',
+  './reports.js',
+  './ai.js',
+  './nutrition.js',
+  './common.js',
+  './today.js',
+  './training.js',
+  './phases.js',
+  './dashboard.js',
+  './week.js',
+  './more.js',
+  './icon-180.png',
+  './icon-192.png',
+  './icon-512.png',
 ];
 
 self.addEventListener('install', (e) => {

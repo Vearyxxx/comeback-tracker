@@ -1,8 +1,8 @@
 // Phasen mit Übergangs-Kriterien. Ohne Physio-Okay gilt keine Phase als „bereit“.
 
-import { S, setMeta } from '../store.js';
-import { $, $$, esc, isoDate, fmtDate, toast } from '../utils.js';
-import { green3w } from '../logic.js';
+import { S, setMeta } from './store.js';
+import { $, $$, esc, isoDate, fmtDate, toast } from './utils.js';
+import { green3w } from './logic.js';
 import { DISCLAIMER } from './common.js';
 
 let root;

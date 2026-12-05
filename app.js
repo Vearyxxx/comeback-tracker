@@ -2,13 +2,13 @@
 
 import { loadAll } from './store.js';
 import { $, $$ } from './utils.js';
-import * as today from './views/today.js';
-import * as training from './views/training.js';
-import * as dashboard from './views/dashboard.js';
-import * as phases from './views/phases.js';
-import * as week from './views/week.js';
-import * as more from './views/more.js';
-import * as nutrition from './views/nutrition.js';
+import * as today from './today.js';
+import * as training from './training.js';
+import * as dashboard from './dashboard.js';
+import * as phases from './phases.js';
+import * as week from './week.js';
+import * as more from './more.js';
+import * as nutrition from './nutrition.js';
 
 // [Muster, Render-Funktion, aktiver Tab, Titel]
 const ROUTES = [

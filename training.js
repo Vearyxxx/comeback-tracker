@@ -2,12 +2,12 @@
 
 import {
   S, saveSession, deleteSession, saveTemplates, addProgression, saveDay,
-} from '../store.js';
-import { $, $$, esc, isoDate, fmtDate, num, toast } from '../utils.js';
+} from './store.js';
+import { $, $$, esc, isoDate, fmtDate, num, toast } from './utils.js';
 import {
   sessionsDesc, lastEntry, entrySummary, cardioSummary, targetText, valueKey, suggestionFor, allSuggestions,
-} from '../progress.js';
-import { ampel } from '../logic.js';
+} from './progress.js';
+import { ampel } from './logic.js';
 import { dot, DISCLAIMER } from './common.js';
 
 let root;

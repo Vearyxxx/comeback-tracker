@@ -9,8 +9,8 @@ import {
   ampel, alarmsOf, morningLabel, BASELINE, AMPEL_LABEL, loadHints, LOCATIONS,
 } from './logic.js';
 import { sessionsDesc, entrySummary, cardioSummary } from './progress.js';
-import { currentPhase, criterionState } from './views/phases.js';
-import { dayTotals, mealsOf } from './views/nutrition.js';
+import { currentPhase, criterionState } from './phases.js';
+import { dayTotals, mealsOf } from './nutrition.js';
 
 /** "E 120 · KH 300 · F 80 g · 2600 kcal (3/3 Mahlzeiten)" oder null */
 function nutritionText(date) {

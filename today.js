@@ -1,10 +1,10 @@
 // Tages-Check: Knie, Aktivitäten, Garmin-Werte, Morgen-Check für den Vortag. Speichert automatisch.
 
-import { S, saveDay } from '../store.js';
-import { $, $$, esc, isoDate, addDays, fmtDate, num, debounce, weekStart, toast } from '../utils.js';
+import { S, saveDay } from './store.js';
+import { $, $$, esc, isoDate, addDays, fmtDate, num, debounce, weekStart, toast } from './utils.js';
 import {
   ampel, MORNING, ALARMS, alarmsOf, LOCATIONS, ACTIVITIES, redStreak, loadHints, THRESH,
-} from '../logic.js';
+} from './logic.js';
 import { ampelCard, alertBox, hintBox } from './common.js';
 
 let date;

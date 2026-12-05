@@ -1,9 +1,9 @@
 // Wochen-Check: Gewicht (1× pro Woche, morgens). Essensfotos liegen jetzt im Bereich „Essen“.
 
-import { S, saveWeek } from '../store.js';
+import { S, saveWeek } from './store.js';
 import {
   $, $$, esc, isoDate, addDays, weekStart, fmtDate, fmtNum, num, toast, isoWeekNo,
-} from '../utils.js';
+} from './utils.js';
 
 let root;
 let week = null;

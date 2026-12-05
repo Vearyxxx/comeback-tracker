@@ -1,14 +1,14 @@
 // Verlauf: Hinweise, Ampel-Kalender und Diagramme über 4 oder 12 Wochen.
 
-import { S } from '../store.js';
+import { S } from './store.js';
 import {
   $$, esc, isoDate, addDays, weekStart, dateRange, fmtDate, fmtNum, fmtShort, daysBetween, avg,
-} from '../utils.js';
+} from './utils.js';
 import {
   ampel, redStreak, loadHints, BASELINE, THRESH, AMPEL_LABEL,
-} from '../logic.js';
-import { lineChart, barChart } from '../charts.js';
-import { allSuggestions } from '../progress.js';
+} from './logic.js';
+import { lineChart, barChart } from './charts.js';
+import { allSuggestions } from './progress.js';
 import { currentPhase, phaseReady } from './phases.js';
 import { alertBox, hintBox } from './common.js';
 import { dayTotals } from './nutrition.js';

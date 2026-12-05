@@ -1,7 +1,7 @@
 // Gemeinsame UI-Bausteine.
 
-import { esc } from '../utils.js';
-import { ADVICE, AMPEL_LABEL } from '../logic.js';
+import { esc } from './utils.js';
+import { ADVICE, AMPEL_LABEL } from './logic.js';
 
 export function dot(color, provisional = false, cls = '') {
   return `<span class="dot ${color || 'none'} ${provisional ? 'prov' : ''} ${cls}"></span>`;

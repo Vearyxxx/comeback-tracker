@@ -2,11 +2,11 @@
 
 import {
   S, saveMeal, deleteMeal, addPhoto, getPhoto, getMeal, setMeta,
-} from '../store.js';
+} from './store.js';
 import {
   $, $$, esc, isoDate, addDays, fmtDate, fmtNum, num, toast, resizeImage,
-} from '../utils.js';
-import { estimateMeal } from '../ai.js';
+} from './utils.js';
+import { estimateMeal } from './ai.js';
 
 export const MEAL_TYPES = ['Frühstück', 'Mittagessen', 'Abendessen', 'Snack', 'Getränk'];
 
