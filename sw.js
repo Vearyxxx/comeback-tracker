@@ -3,7 +3,7 @@
 // Nach einem Update siehst du die neue Version beim übernächsten Öffnen.
 // Für ein sofortiges, sauberes Update: VERSION erhöhen.
 
-const VERSION = 'v6';
+const VERSION = 'v7';
 const CACHE = `comeback-${VERSION}`;
 const ASSETS = [
   './',
@@ -35,7 +35,10 @@ const ASSETS = [
 ];
 
 self.addEventListener('install', (e) => {
-  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(ASSETS)).then(() => self.skipWaiting()));
+  // cache: 'reload' umgeht den Browser-Cache (GitHub Pages: 10 min), damit eine neue Version wirklich neue Dateien bekommt
+  e.waitUntil(caches.open(CACHE)
+    .then((c) => c.addAll(ASSETS.map((u) => new Request(u, { cache: 'reload' }))))
+    .then(() => self.skipWaiting()));
 });
 
 self.addEventListener('activate', (e) => {
@@ -52,7 +55,8 @@ self.addEventListener('fetch', (e) => {
   e.respondWith(
     caches.open(CACHE).then(async (cache) => {
       const cached = await cache.match(req, { ignoreSearch: true });
-      const network = fetch(req)
+      // Seitenaufrufe (mode "navigate") dürfen nicht mit Optionen neu gebaut werden → über die URL laden
+      const network = fetch(req.mode === 'navigate' ? req.url : req, { cache: 'no-cache' })
         .then((res) => { if (res.ok) cache.put(req, res.clone()); return res; })
         .catch(() => null);
       if (cached) { e.waitUntil(network); return cached; }
