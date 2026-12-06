@@ -10,7 +10,9 @@ import {
 } from './logic.js';
 import { sessionsDesc, entrySummary, cardioSummary } from './progress.js';
 import { currentPhase, criterionState } from './phases.js';
-import { dayTotals, mealsOf, hasFood } from './nutrition.js';
+import {
+  dayTotals, mealsOf, hasFood, targetsOf, MACROS,
+} from './nutrition.js';
 
 const rnd = (v) => (v == null ? '?' : Math.round(v));
 
@@ -160,6 +162,88 @@ export function physioReport() {
   }
   L.push('');
   L.push('Selbst erfasste Daten. Keine medizinische Bewertung.');
+  return L.join('\n');
+}
+
+// =====================================================================
+// Ein Tag für Claude (Text; Fotos werden beim Teilen angehängt)
+// photoIds = Mahlzeiten-IDs, deren Foto mitgeschickt wird – in dieser Reihenfolge „Foto 1, 2 …“
+// =====================================================================
+export function daySummary(date, photoIds = []) {
+  const d = S.days[date] || {};
+  const L = [];
+  const meals = mealsOf(date);
+  const nPh = photoIds.length;
+  L.push(`TAGESZUSAMMENFASSUNG – ${new Date(`${date}T12:00`).toLocaleDateString('de-AT', { weekday: 'long', day: '2-digit', month: '2-digit', year: 'numeric' })}`);
+  L.push(`Bitte schau dir meinen Tag an (Knie, Erholung, Training, Ernährung) und gib mir kurzes Feedback mit 2–3 konkreten Tipps für morgen.${nPh ? ` ${nPh === 1 ? 'Das angehängte Foto ist meine Mahlzeit' : `Die ${nPh} angehängten Fotos sind meine Mahlzeiten`} (Zuordnung siehe [Foto …] unten) – prüf gern auch, ob die geschätzten Nährwerte plausibel sind.` : ''} Freigaben für Laufen, Sprünge und Fußball entscheidet meine Physiotherapeutin.`);
+  L.push(`Phase ${currentPhase().id} – ${currentPhase().name}`);
+  L.push('');
+
+  // Knie
+  L.push('KNIE');
+  const a = ampel(S.days[date]);
+  const knee = [];
+  if (a.color) knee.push(`Ampel: ${AMPEL_LABEL[a.color]}${a.provisional ? ' (vorläufig, Morgen-Check fehlt)' : ''}`);
+  if (d.pain != null) knee.push(`Schmerz abends ${d.pain}/10${d.painLoc?.length ? ` (${locText(d)})` : ''}`);
+  if (d.swelling != null) knee.push(`Schwellung: ${d.swelling ? 'ja' : 'nein'}`);
+  if (d.limp != null) knee.push(`Hinken: ${d.limp ? 'ja' : 'nein'}`);
+  if (d.morning) knee.push(`Morgen danach: ${morningLabel(d.morning)}`);
+  L.push(knee.length ? knee.join(' · ') : 'nicht erfasst');
+  const al = alarmsOf(d);
+  if (al.length) L.push(`WARNZEICHEN: ${al.map((x) => x.label).join(', ')}`);
+  if (d.activities?.length) L.push(`Aktivitäten: ${d.activities.join(', ')}`);
+  L.push('');
+
+  // Erholung
+  L.push('ERHOLUNG (Garmin)');
+  const g = [];
+  if (d.rhr != null) g.push(`Ruhepuls ${d.rhr} (Basis ${BASELINE.rhr})`);
+  if (d.hrv != null) g.push(`HRV ${d.hrv} ms (Basis ${BASELINE.hrv})`);
+  if (d.sleepMin != null) g.push(`Schlaf ${fmtMin(d.sleepMin)}`);
+  if (d.sleepScore != null) g.push(`Sleep Score ${d.sleepScore}`);
+  if (d.stress != null) g.push(`Stress ${d.stress}`);
+  if (d.bodyBattery != null) g.push(`Body Battery ${d.bodyBattery}`);
+  if (d.steps != null) g.push(`${fmtNum(d.steps, 0)} Schritte`);
+  L.push(g.length ? g.join(' · ') : 'nicht erfasst');
+  if (loadHints(S.days, date).length) L.push('Hinweis der App: Erholung schwach – heute eher leichter trainieren.');
+  L.push('');
+
+  // Training
+  const sess = S.sessions.filter((s) => s.date === date);
+  L.push(`TRAINING${sess.length ? ` (${sess.length})` : ''}`);
+  L.push(...(sess.length ? sessionLines(sess) : ['kein Training eingetragen']));
+  L.push('');
+
+  // Ernährung
+  L.push('ERNÄHRUNG (Nährwerte geschätzt)');
+  const t = dayTotals(date);
+  const tg = targetsOf();
+  if (t.has) {
+    L.push(`Summe${t.fromDay ? ' (Tageswerte, als Ganzes eingetragen)' : t.counted < t.count ? ` (nur ${t.counted} von ${t.count} Mahlzeiten mit Werten)` : ''}: E ${rnd(t.protein)} · KH ${rnd(t.carbs)} · F ${rnd(t.fat)} g · ${rnd(t.kcal)} kcal`);
+    const goals = MACROS.filter(({ k }) => tg[k].goal != null && t[k] != null).map(({ k, label }) => {
+      const v = Math.round(t[k]);
+      const { lo, hi } = tg[k];
+      const range = lo === hi ? `${lo}` : `${lo}–${hi}`;
+      const st = v < lo ? `noch ${lo - v}${hi > lo ? `–${hi - v}` : ''} g` : v <= hi ? 'im Zielbereich' : `${v - hi} g darüber`;
+      return `${label} ${v} g (Ziel ${range} g → ${st})`;
+    });
+    if (goals.length) L.push(`Ziele: ${goals.join(' · ')}`);
+    const lastW = Object.values(S.weeks).filter((w) => (w.date || w.week) <= date).sort((x, y) => (x.week < y.week ? 1 : -1))[0];
+    if (lastW?.weight && t.protein != null) L.push(`Eiweiß ${fmtNum(t.protein / lastW.weight, 1)} g/kg (bei ${fmtNum(lastW.weight, 1)} kg)`);
+  }
+  if (meals.length) {
+    L.push('Mahlzeiten:');
+    for (const m of meals) {
+      const what = m.desc?.trim() ? m.desc.replace(/\s+/g, ' ') : m.items?.length ? m.items.map((i) => (i.amount ? `${i.name} (${i.amount})` : i.name)).join(', ') : '';
+      const vals = (m.protein != null || m.carbs != null || m.fat != null) ? ` → E ${rnd(m.protein)} · KH ${rnd(m.carbs)} · F ${rnd(m.fat)} g${m.kcal != null ? ` · ${rnd(m.kcal)} kcal` : ''}` : '';
+      const ph = photoIds.indexOf(m.id);
+      L.push(`- ${m.time ? `${m.time} ` : ''}${m.type || 'Mahlzeit'}${what ? `: ${what}` : ''}${vals}${ph >= 0 ? ` [Foto ${ph + 1}]` : m.photoId != null ? ' (Foto nicht angehängt)' : ''}`);
+    }
+  } else if (!t.has) L.push('nicht erfasst');
+  L.push('');
+
+  if (d.note) { L.push('NOTIZ'); L.push(d.note); L.push(''); }
+  L.push('Selbst erfasste Daten. Fehlende Werte = nicht erfasst.');
   return L.join('\n');
 }
 

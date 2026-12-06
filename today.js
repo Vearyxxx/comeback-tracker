@@ -8,6 +8,7 @@ import {
 import { ampelCard, alertBox, hintBox } from './common.js';
 import { glanceHtml, animateGlance } from './glance.js';
 import { openTrainingSheet } from './workouts.js';
+import { shareCardHtml, bindShare } from './share.js';
 
 let date;
 let root;
@@ -19,11 +20,14 @@ const cur = () => S.days[date] || { date };
 export function render(el, d) {
   root = el;
   date = d && d <= isoDate() ? d : isoDate();
-  root.innerHTML = '<div id="glance"></div><div id="check"></div>';
+  root.innerHTML = '<div id="glance"></div><div id="check"></div><div id="share"></div>';
   glanceEl = $('#glance', root);
   checkEl = $('#check', root);
   drawGlance(false);
   draw();
+  const shareEl = $('#share', root);
+  shareEl.innerHTML = shareCardHtml(date);
+  bindShare(shareEl, date);
   glanceEl.addEventListener('click', (e) => {
     if (e.target.closest('[data-sheet]')) { openTrainingSheet(); return; }
     if (e.target.closest('[data-goto]')) $('#garmin', root)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -127,7 +131,8 @@ function draw() {
       ${numField('steps', 'Schritte', '', d.steps)}
     </div>
   </section>
-  <p class="muted small center">Wird automatisch auf diesem Gerät gespeichert.</p>`;
+  <p class="muted small center">Wird automatisch auf diesem Gerät gespeichert.</p>
+  <h2 class="section-title">An Claude</h2>`;
 
   drawStatus();
   bind();

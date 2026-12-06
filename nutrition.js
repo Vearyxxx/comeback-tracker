@@ -8,6 +8,7 @@ import {
 } from './utils.js';
 import { estimateMeal } from './ai.js';
 import { ring, animateGlance } from './glance.js';
+import { shareCardHtml, bindShare } from './share.js';
 
 export const MEAL_TYPES = ['Frühstück', 'Mittagessen', 'Abendessen', 'Snack', 'Getränk'];
 
@@ -274,6 +275,8 @@ async function draw() {
 
   ${meals.map((m) => mealCard(m, photos[m.id])).join('') || ''}
 
+  ${shareCardHtml(date)}
+
   <section class="card">
     <details ${S.meta.aiKey ? '' : 'open'}>
       <summary><b>Automatische Schätzung (Claude)</b> ${aiReady() ? '<span class="ok-badge">aktiv</span>' : '<span class="muted small">nicht aktiv</span>'}</summary>
@@ -299,6 +302,7 @@ async function draw() {
     </details>
   </section>`;
   bind();
+  bindShare($('.share-card', root), date);
   animateGlance($('#totals', root));
 }
 
