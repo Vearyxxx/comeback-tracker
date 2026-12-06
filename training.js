@@ -7,8 +7,10 @@ import { $, $$, esc, isoDate, fmtDate, num, toast } from './utils.js';
 import {
   sessionsDesc, lastEntry, entrySummary, cardioSummary, targetText, valueKey, suggestionFor, allSuggestions,
 } from './progress.js';
-import { ampel } from './logic.js';
-import { dot, DISCLAIMER } from './common.js';
+import { DISCLAIMER } from './common.js';
+import {
+  workoutListHtml, bindWorkoutList, actCard, catOf, CATS, CAT_ORDER,
+} from './workouts.js';
 
 let root;
 let draft = null;
@@ -22,28 +24,17 @@ export function renderList(el) {
   const sessions = sessionsDesc().slice(0, 40);
 
   root.innerHTML = `
-  <section class="card">
-    <h3>Neue Einheit</h3>
-    <div class="grid2">
-      ${S.templates.map((t) => `<a class="btn big" href="#/training/neu/${encodeURIComponent(t.id)}">${esc(t.name)}</a>`).join('')}
-    </div>
-    <a class="link small" href="#/vorlagen">Vorlagen bearbeiten ›</a>
-  </section>
+  <h2 class="section-title" style="margin-top:4px">Training starten</h2>
+  <section class="card" id="wkList">${workoutListHtml()}</section>
 
   ${sugg.length ? `<section class="card accent"><h3>Steigerungsvorschläge</h3>
     ${sugg.map(suggestionHtml).join('')}
     <p class="muted small">${esc(DISCLAIMER)}</p></section>` : ''}
 
-  <section class="card">
-    <h3>Verlauf</h3>
-    ${sessions.length ? `<div class="list">${sessions.map((s) => {
-      const a = ampel(S.days[s.date]);
-      return `<a class="item" href="#/training/${s.id}">
-        <div class="row between"><b>${esc(s.name)}</b><span class="muted small">${dot(a.color, a.provisional)} ${esc(fmtDate(s.date))}</span></div>
-        <div class="muted small">${esc(s.kind === 'cardio' ? cardioSummary(s) : `${s.exercises.length} Übungen${s.duration ? ` · ${s.duration} min` : ''}`)}</div>
-      </a>`;
-    }).join('')}</div>` : '<p class="muted">Noch keine Einheiten eingetragen.</p>'}
-  </section>`;
+  <h2 class="section-title">Verlauf</h2>
+  ${sessions.length ? `<div class="acts">${sessions.map(actCard).join('')}</div>`
+    : '<section class="card"><p class="muted">Noch keine Einheiten eingetragen – tippe oben auf ein Training.</p></section>'}`;
+  bindWorkoutList($('#wkList', root));
   bindSuggestions(() => renderList(root));
 }
 
@@ -75,9 +66,11 @@ function bindSuggestions(after) {
 const emptySet = () => ({ weight: null, reps: null, secs: null, pain: null });
 
 function newFromTemplate(t) {
-  const base = { date: isoDate(), tplId: t.id, name: t.name, kind: t.kind, note: '' };
+  const cat = catOf(t);
+  const base = { date: isoDate(), tplId: t.id, name: t.name, kind: t.kind, cat, note: '', startedAt: Date.now() };
   if (t.kind === 'cardio') {
-    return { ...base, cardio: { minutes: null, mode: 'locker', intervals: t.intervals || '', avgHr: null, pain: null } };
+    const mode = cat === 'hiit' ? 'intervalle' : cat === 'stretching' ? null : 'locker';
+    return { ...base, cardio: { minutes: null, mode, intervals: t.intervals || '', avgHr: null, pain: null } };
   }
   return {
     ...base,
@@ -107,6 +100,8 @@ export function renderEditor(el, { tplId, id }) {
     if (!t) { root.innerHTML = '<p class="card">Vorlage nicht gefunden.</p>'; return; }
     draft = newFromTemplate(t);
   }
+  dirty = false;
+  root.addEventListener('input', () => { dirty = true; });
   drawEditor();
 }
 
@@ -151,45 +146,99 @@ function exerciseCard(e, i) {
   </section>`;
 }
 
+/** Felder je nach Trainingsart: Stretching nur Dauer + Knie, HIIT ohne Locker/Intervall-Wahl */
 function cardioCard() {
   const c = draft.cardio;
+  const cat = catOf(draft);
+  const mins = `<div class="field"><label for="cmin">Dauer (min)</label><input id="cmin" data-c="minutes" inputmode="numeric" value="${c.minutes ?? ''}" placeholder="z. B. 30"></div>`;
+  const pain = `<div class="field"><label for="cpain">Knie-Schmerz dabei</label><select id="cpain" data-c="pain">${painOptions(c.pain)}</select></div>`;
+  const hr = '<div class="field"><label for="chr">Ø Puls (optional)</label><input id="chr" data-c="avgHr" inputmode="numeric" value="' + (c.avgHr ?? '') + '"></div>';
+  if (cat === 'stretching') {
+    return `<section class="card"><div class="grid2">${mins}${pain}</div></section>`;
+  }
+  const intervals = `<div class="field"><label for="cint">${cat === 'hiit' ? 'Runden / Intervalle' : 'Intervalle'}</label><input id="cint" data-c="intervals" value="${esc(c.intervals || '')}" placeholder="${cat === 'hiit' ? 'z. B. 8 × 20 s / 10 s Pause' : 'z. B. 6 × 30 s zügig / 90 s locker'}"></div>`;
+  if (cat === 'hiit') {
+    return `<section class="card"><div class="grid2">${mins}${hr}${pain}</div>${intervals}</section>`;
+  }
   return `<section class="card">
     <div class="grid2">
-      <div class="field"><label>Dauer (min)</label><input data-c="minutes" inputmode="numeric" value="${c.minutes ?? ''}"></div>
-      <div class="field"><label>Art</label><select data-c="mode">
+      ${mins}
+      <div class="field"><label for="cmode">Art</label><select id="cmode" data-c="mode">
         <option value="locker" ${c.mode === 'locker' ? 'selected' : ''}>Locker</option>
         <option value="intervalle" ${c.mode === 'intervalle' ? 'selected' : ''}>Intervalle</option></select></div>
-      <div class="field"><label>Ø Puls (optional)</label><input data-c="avgHr" inputmode="numeric" value="${c.avgHr ?? ''}"></div>
-      <div class="field"><label>Knie-Schmerz dabei</label><select data-c="pain">${painOptions(c.pain)}</select></div>
+      ${hr}${pain}
     </div>
-    <div class="field"><label>Intervalle</label><input data-c="intervals" value="${esc(c.intervals || '')}" placeholder="z. B. 6 × 30 s zügig / 90 s locker"></div>
+    ${intervals}
   </section>`;
 }
 
+const elapsedMin = () => (draft.startedAt ? Math.max(1, Math.round((Date.now() - draft.startedAt) / 60000)) : null);
+let dirty = false;
+let timerId = null;
+
 function drawEditor() {
   const isNew = draft.id == null;
+  const cat = catOf(draft);
+  const canCopyAll = draft.kind === 'strength' && draft.exercises.some((e) => lastEntry(e.exId, draft.id));
   root.innerHTML = `
   <section class="card">
-    <div class="row between"><h2>${esc(draft.name)}</h2><a class="link" href="#/training">Abbrechen</a></div>
-    <div class="grid2">
-      <div class="field"><label>Datum</label><input type="date" id="sdate" value="${draft.date}" max="${isoDate()}"></div>
-      ${draft.kind === 'strength' ? `<div class="field"><label>Dauer (min, optional)</label><input id="sdur" inputmode="numeric" value="${draft.duration ?? ''}"></div>` : ''}
+    <div class="row between">
+      <div><div class="muted small">${esc(CATS[cat].label)}</div><h2>${esc(draft.name)}</h2></div>
+      <button class="btn ghost sm" id="cancel">${isNew ? 'Abbrechen' : 'Zurück'}</button>
     </div>
+    ${isNew && draft.startedAt ? `<div class="timer" aria-live="off">⏱ <span id="tmin">${elapsedMin()}</span> min seit Start
+      <button class="link small" id="usetime">als Dauer übernehmen</button></div>` : ''}
+    <div class="grid2">
+      <div class="field"><label for="sdate">Datum</label><input type="date" id="sdate" value="${draft.date}" max="${isoDate()}"></div>
+      ${draft.kind === 'strength' ? `<div class="field"><label for="sdur">Dauer (min, optional)</label><input id="sdur" inputmode="numeric" value="${draft.duration ?? ''}"></div>` : ''}
+    </div>
+    ${canCopyAll ? '<button class="btn ghost block" id="copyAll">↺ Alle Werte wie letztes Mal</button>' : ''}
   </section>
-  ${draft.kind === 'cardio' ? cardioCard() : draft.exercises.map(exerciseCard).join('')}
+  ${draft.kind === 'cardio' ? cardioCard() : draft.exercises.length ? draft.exercises.map(exerciseCard).join('')
+    : '<section class="card"><p class="muted">Dieses Training hat noch keine Übungen.</p><a class="btn ghost block" href="#/vorlagen">Übungen hinzufügen</a></section>'}
   <section class="card">
     <label class="lbl" for="snote">Notiz</label>
     <textarea id="snote" rows="2" placeholder="optional">${esc(draft.note || '')}</textarea>
   </section>
   <div class="sticky-actions">
-    <button class="btn block" id="save">Speichern</button>
-    ${isNew ? '' : '<button class="btn danger block" id="del">Einheit löschen</button>'}
+    <button class="btn block big" id="save">${isNew ? '✓ Training beenden & speichern' : 'Änderungen speichern'}</button>
   </div>
+  ${isNew ? '' : '<button class="btn danger block" id="del">Einheit löschen</button>'}
   <p class="muted small">Leere Sätze werden nicht gespeichert. Platzhalter zeigen die Werte vom letzten Mal.</p>`;
   bindEditor();
 }
 
+function setDuration(min) {
+  if (draft.kind === 'cardio') draft.cardio.minutes = min; else draft.duration = min;
+  const inp = $(draft.kind === 'cardio' ? '#cmin' : '#sdur', root);
+  if (inp) inp.value = min;
+  dirty = true;
+}
+
 function bindEditor() {
+  clearInterval(timerId);
+  if ($('#tmin', root)) {
+    timerId = setInterval(() => {
+      const el = $('#tmin', root);
+      if (!el?.isConnected) { clearInterval(timerId); return; }
+      el.textContent = elapsedMin();
+    }, 30000);
+  }
+  $('#usetime', root)?.addEventListener('click', () => { setDuration(elapsedMin()); toast(`Dauer: ${elapsedMin()} min`); });
+  $('#cancel', root).addEventListener('click', () => {
+    if (dirty && draft.id == null && !confirm('Training verwerfen? Eingetragene Werte gehen verloren.')) return;
+    dirty = false;
+    history.length > 1 ? history.back() : (location.hash = '#/training');
+  });
+  $('#copyAll', root)?.addEventListener('click', () => {
+    for (const e of draft.exercises) {
+      const last = lastEntry(e.exId, draft.id);
+      if (last) e.sets = last.entry.sets.map((s) => ({ ...s, pain: null }));
+    }
+    dirty = true;
+    drawEditor();
+    toast('Werte übernommen – nur noch anpassen und Knie eintragen');
+  });
   $('#sdate', root).addEventListener('change', (e) => { draft.date = e.target.value || draft.date; });
   $('#sdur', root)?.addEventListener('input', (e) => { draft.duration = num(e.target.value); });
   $('#snote', root).addEventListener('input', (e) => { draft.note = e.target.value; });
@@ -238,6 +287,7 @@ function bindEditor() {
 
 async function save() {
   const s = structuredClone(draft);
+  delete s.startedAt;
   if (s.kind === 'strength') {
     for (const e of s.exercises) {
       e.sets = e.sets.filter((x) => Object.values(x).some((v) => v != null));
@@ -257,8 +307,10 @@ async function save() {
     day.activities = [...(day.activities || []), s.name];
     await saveDay(day);
   }
-  toast('Einheit gespeichert');
-  location.hash = '#/training';
+  const isNew = draft.id == null;
+  dirty = false;
+  toast(isNew ? '💪 Training gespeichert – stark!' : 'Änderungen gespeichert');
+  location.hash = isNew ? '#/heute' : '#/training';
 }
 
 // =====================================================================
@@ -283,6 +335,7 @@ function drawTemplates() {
   ${tdraft.map((t, ti) => `
   <section class="card tpl" data-t="${ti}">
     <div class="row"><input data-tf="name" value="${esc(t.name)}" aria-label="Name der Vorlage"><button class="x" data-tdel aria-label="Vorlage löschen">🗑</button></div>
+    <div class="field"><label>Art</label><select data-tf="cat">${CAT_ORDER.filter((c) => CATS[c].kind === t.kind).map((c) => `<option value="${c}" ${catOf(t) === c ? 'selected' : ''}>${esc(CATS[c].label)}</option>`).join('')}</select></div>
     ${t.kind === 'cardio' ? `<div class="field"><label>Standard-Intervalle</label><input data-tf="intervals" value="${esc(t.intervals || '')}"></div>` : `
       ${t.exercises.map((e, ei) => `
       <div class="exrow" data-e="${ei}">
@@ -299,8 +352,7 @@ function drawTemplates() {
       <button class="btn ghost sm" data-eadd>+ Übung</button>`}
   </section>`).join('')}
   <div class="row wrap">
-    <button class="btn ghost sm" id="addStrength">+ Kraft-Vorlage</button>
-    <button class="btn ghost sm" id="addCardio">+ Ausdauer-Vorlage</button>
+    ${CAT_ORDER.map((c) => `<button class="btn ghost sm" data-addcat="${c}">+ ${esc(CATS[c].label)}</button>`).join('')}
   </div>
   <div class="sticky-actions"><button class="btn block" id="tsave">Vorlagen speichern</button></div>`;
   bindTemplates();
@@ -339,17 +391,16 @@ function bindTemplates() {
     });
   });
   // Checkbox/Select feuern "change" statt "input"
-  $$('select[data-ef], input[type=checkbox][data-ef]', root).forEach((el) => el.addEventListener('change', () => {
+  $$('select[data-ef], select[data-tf], input[type=checkbox][data-ef]', root).forEach((el) => el.addEventListener('change', () => {
     el.dispatchEvent(new Event('input', { bubbles: true }));
   }));
-  $('#addStrength', root).addEventListener('click', () => {
-    tdraft.push({ id: slug('vorlage'), name: 'Neue Kraft-Einheit', kind: 'strength', exercises: [] });
+  $$('[data-addcat]', root).forEach((b) => b.addEventListener('click', () => {
+    const c = b.dataset.addcat;
+    const k = CATS[c].kind;
+    tdraft.push({ id: slug(c), name: `Neues Training (${CATS[c].label})`, kind: k, cat: c, ...(k === 'strength' ? { exercises: [] } : { intervals: '' }) });
     drawTemplates();
-  });
-  $('#addCardio', root).addEventListener('click', () => {
-    tdraft.push({ id: slug('ausdauer'), name: 'Neue Ausdauer-Einheit', kind: 'cardio', intervals: '' });
-    drawTemplates();
-  });
+    root.querySelector('.tpl:last-of-type input')?.focus();
+  }));
   $('#tsave', root).addEventListener('click', async () => {
     for (const t of tdraft) {
       for (const e of t.exercises || []) {

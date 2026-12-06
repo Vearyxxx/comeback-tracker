@@ -116,6 +116,7 @@ comeback-tracker/          (alles in einer Ebene, keine Unterordner)
 ├─ icon-*.png              App-Icons
 ├─ app.js                  Start + Router
 ├─ glance.js               „Auf einen Blick“ auf Heute (Ringe, Kacheln, Serien, Workouts)
+├─ workouts.js             Trainingsarten (Kraft, Cardio, HIIT, Stretching), Liste mit Status, Sheet „Training starten“
 ├─ db.js                   IndexedDB-Zugriff
 ├─ store.js                Daten im Speicher + Speichern
 ├─ logic.js                Ampel, Hinweise, Vorlagen, Phasen, Profil

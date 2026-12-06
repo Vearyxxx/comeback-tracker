@@ -3,11 +3,12 @@
 // Es werden nur echte Einträge angezeigt – fehlende Werte erscheinen als „–“.
 
 import { S } from './store.js';
-import { esc, isoDate, addDays, weekStart, fmtDate, fmtNum } from './utils.js';
+import { esc, isoDate, addDays, weekStart, fmtNum } from './utils.js';
 import { ampel, BASELINE, GOALS, loadHints } from './logic.js';
 import { sessionsDesc } from './progress.js';
 import { dayTotals } from './nutrition.js';
 import { currentPhase } from './phases.js';
+import { actCard, svg as wsvg } from './workouts.js';
 
 const P = {
   dumbbell: '<path d="M6 7v10M18 7v10M3 10v4M21 10v4M6 12h12"/>',
@@ -44,20 +45,14 @@ function greenStreak(today) {
   return n;
 }
 
-function relDate(d) {
-  const t = isoDate();
-  if (d === t) return 'Heute';
-  if (d === addDays(t, -1)) return 'Gestern';
-  return fmtDate(d);
-}
-
 // ---------- Bausteine ----------
 const R = 42;
 const C = 2 * Math.PI * R;
 
-function ring({ color, value, goal, valHtml, label, sub }) {
+function ring({ color, value, goal, valHtml, label, sub, sheet = false }) {
   const p = goal && value != null ? Math.max(0, Math.min(1, value / goal)) : 0;
-  return `<div class="ring ${color} ${p >= 1 ? 'done' : ''}">
+  const tag = sheet ? 'button type="button" data-sheet aria-haspopup="dialog"' : 'div';
+  return `<${tag} class="ring ${color} ${p >= 1 ? 'done' : ''} ${sheet ? 'ring-btn' : ''}">
     <div class="ring-svg">
       <svg viewBox="0 0 100 100" role="img" aria-label="${esc(label)}: ${Math.round(p * 100)} %">
         <circle class="ring-t" cx="50" cy="50" r="${R}"/>
@@ -68,17 +63,17 @@ function ring({ color, value, goal, valHtml, label, sub }) {
     </div>
     <div class="ring-l">${esc(label)}</div>
     <div class="ring-sub">${sub}</div>
-  </div>`;
+  </${sheet ? 'button' : 'div'}>`;
 }
 
 function tile({ cls, icon, label, value, unit = '', sub = '', subCls = '', href }) {
   const empty = value == null;
-  const tag = href ? `a href="${href}"` : 'div';
-  return `<${tag} class="tile ${cls} ${empty ? 'empty' : ''}" ${href ? '' : 'data-goto="garmin"'}>
+  const tag = href ? `a href="${href}"` : 'button type="button" data-goto="garmin"';
+  return `<${tag} class="tile ${cls} ${empty ? 'empty' : ''}" aria-label="${esc(label)}: ${empty ? 'nicht erfasst – eintragen' : `${String(value).replace(/<[^>]+>/g, '')} ${unit}`}">
     <div class="tile-h"><span class="tile-i">${svg(icon)}</span>${esc(label)}</div>
     <div class="tile-v">${empty ? '–' : `${value}${unit ? `<small>${unit}</small>` : ''}`}</div>
     <div class="tile-s ${subCls}">${empty ? 'nicht erfasst' : sub}</div>
-  </${href ? 'a' : 'div'}>`;
+  </${href ? 'a' : 'button'}>`;
 }
 
 function delta(v, base, unit, higherIsBetter) {
@@ -87,39 +82,6 @@ function delta(v, base, unit, higherIsBetter) {
   if (diff === 0) return { sub: `= Basis ${base}${unit}`, subCls: '' };
   const good = higherIsBetter ? diff > 0 : diff < 0;
   return { sub: `${diff > 0 ? '↑' : '↓'} ${Math.abs(diff)}${unit} zur Basis`, subCls: good ? 'up' : 'down' };
-}
-
-function actType(s) {
-  const n = (s.name || '').toLowerCase();
-  if (/lauf|run|jog/.test(n)) return 'run';
-  if (s.kind === 'cardio') return 'bike';
-  return 'strength';
-}
-
-function actCard(s) {
-  const type = actType(s);
-  const meta = [];
-  const mins = sessMinutes(s);
-  if (mins != null) meta.push(`${mins} min`);
-  if (s.kind === 'cardio') {
-    const c = s.cardio || {};
-    if (c.mode) meta.push(c.mode === 'intervalle' ? 'Intervalle' : 'locker');
-    if (c.avgHr != null) meta.push(`Ø ${c.avgHr} bpm`);
-    if (c.pain != null) meta.push(`Knie ${c.pain}`);
-  } else {
-    const n = s.exercises?.length || 0;
-    meta.push(`${n} ${n === 1 ? 'Übung' : 'Übungen'}`);
-    const pains = (s.exercises || []).flatMap((e) => e.sets || []).map((x) => x.pain).filter((x) => x != null);
-    if (pains.length) meta.push(`Knie max ${Math.max(...pains)}`);
-  }
-  return `<a class="act" href="#/training/${s.id}">
-    <span class="act-i ${type === 'strength' ? 'strength' : type}">${svg(type === 'strength' ? 'dumbbell' : type)}</span>
-    <span class="act-b">
-      <span class="act-t">${esc(s.name)}<span>${esc(relDate(s.date))}</span></span>
-      <span class="act-m">${meta.map((m) => `<span>${esc(m)}</span>`).join('')}</span>
-    </span>
-    <span class="act-chev">›</span>
-  </a>`;
 }
 
 function emptyState() {
@@ -134,7 +96,7 @@ function emptyState() {
     </svg>
     <h3>Bereit für dein Comeback?</h3>
     <p>Starte dein erstes Workout – jede Einheit bringt dich deinem Ziel näher.</p>
-    <a class="btn" href="#/training">Erstes Workout starten</a>
+    <button type="button" class="btn" data-sheet aria-haspopup="dialog">Erstes Workout starten</button>
   </section>`;
 }
 
@@ -189,6 +151,7 @@ export function glanceHtml() {
     </div>
     <p class="hero-msg">${esc(msg)}</p>
     <div class="badges">${badges.join('')}</div>
+    <button type="button" class="btn block cta" data-sheet aria-haspopup="dialog">${wsvg('play')}Training starten</button>
   </section>
 
   <h2 class="section-title rise d1">Tagesziele</h2>
@@ -196,7 +159,7 @@ export function glanceHtml() {
     <div class="rings">
       ${ring({
     color: 'pink', value: weekSess.length, goal: goalT, label: 'Training',
-    valHtml: `${weekSess.length}<small>von ${goalT}</small>`, sub: 'diese Woche',
+    valHtml: `${weekSess.length}<small>von ${goalT}</small>`, sub: 'diese Woche · tippen', sheet: true,
   })}
       ${ring({
     color: 'blue', value: tot.protein ?? null, goal: pGoal, label: 'Eiweiß',

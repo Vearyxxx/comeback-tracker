@@ -32,8 +32,13 @@ function route() {
   if (!hit) { location.hash = '#/heute'; return; }
   const [[, fn, tab, title], m] = hit;
 
-  $$('.tabbar a').forEach((a) => a.classList.toggle('on', a.dataset.tab === tab));
+  $$('.tabbar a').forEach((a) => {
+    const on = a.dataset.tab === tab;
+    a.classList.toggle('on', on);
+    if (on) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
+  });
   $('#title').textContent = title;
+  document.title = `${title} · Comeback-Tracker`;
 
   // frischer Container pro Ansicht, damit keine alten Event-Listener hängen bleiben
   const el = document.createElement('div');
@@ -58,11 +63,28 @@ async function init() {
   }
   navigator.storage?.persist?.().catch(() => {});
   window.addEventListener('hashchange', route);
+  watchA11y();
   route();
 
   if ('serviceWorker' in navigator && location.protocol !== 'file:') {
     navigator.serviceWorker.register('./sw.js').catch((e) => console.warn('Service Worker:', e));
   }
+}
+
+/**
+ * Barrierefreiheit: Auswahl-Buttons (Chips, Schmerz-Skala) melden ihren Zustand an VoiceOver.
+ * Läuft automatisch nach jedem Neuzeichnen, damit nicht jede Ansicht daran denken muss.
+ */
+function watchA11y() {
+  const sync = () => {
+    for (const b of document.querySelectorAll('button.chip:not([role]), button.sc')) {
+      const on = b.classList.contains('on');
+      if (b.getAttribute('aria-pressed') !== String(on)) b.setAttribute('aria-pressed', on);
+      if (b.classList.contains('sc') && !b.hasAttribute('aria-label')) b.setAttribute('aria-label', `Knie-Schmerz ${b.textContent.trim()} von 10`);
+    }
+  };
+  new MutationObserver(sync).observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['class'] });
+  sync();
 }
 
 init();

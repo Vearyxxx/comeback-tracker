@@ -7,6 +7,7 @@ import {
 } from './logic.js';
 import { ampelCard, alertBox, hintBox } from './common.js';
 import { glanceHtml, animateGlance } from './glance.js';
+import { openTrainingSheet } from './workouts.js';
 
 let date;
 let root;
@@ -24,6 +25,7 @@ export function render(el, d) {
   drawGlance(false);
   draw();
   glanceEl.addEventListener('click', (e) => {
+    if (e.target.closest('[data-sheet]')) { openTrainingSheet(); return; }
     if (e.target.closest('[data-goto]')) $('#garmin', root)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   });
 }
