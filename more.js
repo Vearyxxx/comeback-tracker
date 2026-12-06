@@ -26,8 +26,17 @@ async function draw() {
     storage = `${est ? `Belegt: ${(est.usage / 1048576).toFixed(1)} MB. ` : ''}${persisted ? 'Speicher ist als dauerhaft markiert.' : 'Speicher nicht dauerhaft markiert – regelmäßig Backups machen.'}`;
   } catch { /* nicht unterstützt */ }
 
+  const theme = document.documentElement.dataset.theme || 'dark';
   root.innerHTML = `
   <a class="card linkcard" href="#/woche">⚖️ Wochen-Check: Gewicht ›</a>
+
+  <section class="card">
+    <h3>Darstellung</h3>
+    <div class="seg" id="theme">
+      <button class="chip ${theme === 'dark' ? 'on' : ''}" data-theme="dark">🌙 Dunkel</button>
+      <button class="chip ${theme === 'light' ? 'on' : ''}" data-theme="light">☀️ Hell</button>
+    </div>
+  </section>
 
   <section class="card">
     <h3>Physio-Bericht (14 Tage)</h3>
@@ -93,6 +102,14 @@ function outBox(text, id, printable) {
 }
 
 function bind() {
+  $('#theme', root).addEventListener('click', (e) => {
+    const t = e.target.closest('[data-theme]')?.dataset.theme;
+    if (!t) return;
+    localStorage.setItem('theme', t);
+    document.documentElement.dataset.theme = t;
+    document.querySelector('meta[name=theme-color]').content = t === 'light' ? '#f2f2f7' : '#0a0b10';
+    root.querySelectorAll('#theme .chip').forEach((b) => b.classList.toggle('on', b.dataset.theme === t));
+  });
   $('#physio', root).addEventListener('click', () => {
     const text = physioReport();
     $('#physioOut', root).innerHTML = outBox(text, 'physioText', true);

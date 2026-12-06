@@ -200,6 +200,7 @@ export function claudeSummary(weeks) {
     if (d.sleepMin != null) g.push(`Schlaf ${Math.floor(d.sleepMin / 60)}:${String(d.sleepMin % 60).padStart(2, '0')}`);
     if (d.stress != null) g.push(`St${d.stress}`);
     if (d.bodyBattery != null) g.push(`BB${d.bodyBattery}`);
+    if (d.steps != null) g.push(`${d.steps} Schritte`);
     if (g.length) f.push(g.join(' '));
     const nut = nutritionText(date);
     if (nut) f.push(`Essen: ${nut}`);
@@ -341,13 +342,13 @@ function csv(rows) {
 }
 
 export function csvDays() {
-  const rows = [['Datum', 'Ampel', 'vorläufig', 'Knie-Schmerz', 'Ort', 'Schwellung', 'Hinken', 'Warnzeichen', 'Morgen-Check (Folgetag)', 'Aktivitäten', 'Ruhepuls', 'HRV', 'Sleep Score', 'Schlaf (min)', 'Stress', 'Body Battery', 'Notiz']];
+  const rows = [['Datum', 'Ampel', 'vorläufig', 'Knie-Schmerz', 'Ort', 'Schwellung', 'Hinken', 'Warnzeichen', 'Morgen-Check (Folgetag)', 'Aktivitäten', 'Ruhepuls', 'HRV', 'Sleep Score', 'Schlaf (min)', 'Stress', 'Body Battery', 'Schritte', 'Notiz']];
   for (const d of Object.values(S.days).sort((a, b) => (a.date < b.date ? -1 : 1))) {
     const a = ampel(d);
     const yn = (v) => (v === true ? 'ja' : v === false ? 'nein' : null);
     rows.push([d.date, a.color ? AMPEL_LABEL[a.color] : null, a.color ? (a.provisional ? 'ja' : 'nein') : null, d.pain, locText(d) || null,
       yn(d.swelling), yn(d.limp), alarmsOf(d).map((x) => x.label).join(', ') || null, d.morning ? morningLabel(d.morning) : null,
-      (d.activities || []).join(', ') || null, d.rhr, d.hrv, d.sleepScore, d.sleepMin, d.stress, d.bodyBattery, d.note]);
+      (d.activities || []).join(', ') || null, d.rhr, d.hrv, d.sleepScore, d.sleepMin, d.stress, d.bodyBattery, d.steps, d.note]);
   }
   return csv(rows);
 }
@@ -417,6 +418,7 @@ const COLS = {
   sleepMin: /schlafdauer|sleep duration|^dauer$|^duration$|total sleep|gesamtschlaf/i,
   stress: /stress/i,
   bodyBattery: /body ?battery/i,
+  steps: /^(schritte|steps|total steps|schritte gesamt)$/i,
 };
 
 function parseDateFlexible(s) {
@@ -472,7 +474,8 @@ export function garminPreview(text) {
       if (key === 'date' || map[key] == null) continue;
       const raw = r[map[key]];
       if (raw == null || raw.trim() === '' || raw.trim() === '--') continue;
-      const v = key === 'sleepMin' ? parseDuration(raw) : parseNumber(raw);
+      // Schritte sind ganze Zahlen: Tausenderpunkte/-kommas ("8.432", "8,432") entfernen
+      const v = key === 'sleepMin' ? parseDuration(raw) : key === 'steps' ? parseNumber(raw.replace(/[.,\s]/g, '')) : parseNumber(raw);
       if (v != null) rec[key] = key === 'sleepMin' ? v : Math.round(v);
     }
     if (Object.keys(rec).length > 1) records.push(rec);

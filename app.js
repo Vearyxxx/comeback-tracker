@@ -12,7 +12,7 @@ import * as nutrition from './nutrition.js';
 
 // [Muster, Render-Funktion, aktiver Tab, Titel]
 const ROUTES = [
-  [/^heute(?:\/(\d{4}-\d{2}-\d{2}))?$/, (el, m) => today.render(el, m[1]), 'heute', 'Tages-Check'],
+  [/^heute(?:\/(\d{4}-\d{2}-\d{2}))?$/, (el, m) => today.render(el, m[1]), 'heute', 'Comeback'],
   [/^training$/, (el) => training.renderList(el), 'training', 'Training'],
   [/^training\/neu\/(.+)$/, (el, m) => training.renderEditor(el, { tplId: decodeURIComponent(m[1]) }), 'training', 'Einheit eintragen'],
   [/^training\/(\d+)$/, (el, m) => training.renderEditor(el, { id: Number(m[1]) }), 'training', 'Einheit bearbeiten'],

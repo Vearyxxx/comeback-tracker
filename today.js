@@ -6,16 +6,34 @@ import {
   ampel, MORNING, ALARMS, alarmsOf, LOCATIONS, ACTIVITIES, redStreak, loadHints, THRESH,
 } from './logic.js';
 import { ampelCard, alertBox, hintBox } from './common.js';
+import { glanceHtml, animateGlance } from './glance.js';
 
 let date;
 let root;
+let checkEl;
+let glanceEl;
 
 const cur = () => S.days[date] || { date };
 
 export function render(el, d) {
   root = el;
   date = d && d <= isoDate() ? d : isoDate();
+  root.innerHTML = '<div id="glance"></div><div id="check"></div>';
+  glanceEl = $('#glance', root);
+  checkEl = $('#check', root);
+  drawGlance(false);
   draw();
+  glanceEl.addEventListener('click', (e) => {
+    if (e.target.closest('[data-goto]')) $('#garmin', root)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  });
+}
+
+// Übersicht nur für heute; nach dem Speichern ohne erneute Animation aktualisieren
+function drawGlance(instant) {
+  if (date !== isoDate()) { glanceEl.innerHTML = ''; return; }
+  glanceEl.innerHTML = glanceHtml();
+  if (instant) glanceEl.querySelectorAll('.rise').forEach((x) => x.classList.remove('rise'));
+  animateGlance(glanceEl, instant);
 }
 
 function scaleCls(i) { return i <= 2 ? 'g' : i <= 4 ? 'y' : 'r'; }
@@ -41,7 +59,7 @@ function draw() {
   const sleepM = d.sleepMin != null ? d.sleepMin % 60 : '';
   const acts = d.activities || [];
 
-  root.innerHTML = `
+  checkEl.innerHTML = `
   <section class="card">
     <div class="row between">
       <button class="btn ghost sm" data-nav="-1" aria-label="Vortag">‹</button>
@@ -93,7 +111,7 @@ function draw() {
     <textarea id="note" rows="3" placeholder="optional">${esc(d.note || '')}</textarea>
   </section>
 
-  <section class="card">
+  <section class="card" id="garmin" style="scroll-margin-top: 70px">
     <h3>Garmin-Werte <span class="muted small">alle optional</span></h3>
     <div class="grid2">
       ${numField('rhr', 'Ruhepuls', 'bpm', d.rhr)}
@@ -104,6 +122,7 @@ function draw() {
         <input id="sleepM" type="number" inputmode="numeric" placeholder="min" value="${sleepM}"></div></div>
       ${numField('stress', 'Stress', '', d.stress)}
       ${numField('bodyBattery', 'Body Battery', '', d.bodyBattery)}
+      ${numField('steps', 'Schritte', '', d.steps)}
     </div>
   </section>
   <p class="muted small center">Wird automatisch auf diesem Gerät gespeichert.</p>`;
@@ -143,6 +162,7 @@ async function update(fn, redraw = true) {
   fn(d);
   await saveDay(d);
   if (redraw) draw(); else drawStatus();
+  drawGlance(true);
 }
 
 const saveText = debounce(() => update(() => {}, false), 500);
@@ -171,6 +191,7 @@ function bind() {
     pd.morning = pd.morning === v ? null : v;
     await saveDay(pd);
     draw();
+    drawGlance(true);
   });
 
   $('#pain', root).addEventListener('click', (e) => {

@@ -5,6 +5,8 @@ import { addDays, daysBetween } from './utils.js';
 
 // ---------- Ausgangswerte & Schwellen ----------
 export const BASELINE = { rhr: 53, hrv: 70, sleepScore: 75, stress: 38, sleepMin: 410 }; // 4-Wochen-Schnitt Nov. 2026
+// Tagesziele für die Fortschrittsringe auf „Heute“ (anpassbar). Eiweiß: eigenes Ziel unter „Essen“ hat Vorrang.
+export const GOALS = { trainingsPerWeek: 3, sleepH: 8, proteinPerKg: 1.6 };
 export const THRESH = {
   sleepMin: 360,   // < 6 h
   hrvLow: 57,      // ms
