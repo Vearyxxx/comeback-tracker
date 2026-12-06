@@ -295,6 +295,24 @@ details.alarms summary { color: var(--muted); font-size: 15px; padding: 8px 0; c
 .ring.pink { color: var(--accent); }
 .ring.blue { color: var(--blue); }
 .ring.purple { color: var(--indigo); }
+/* Makro-Ringe (Essen) */
+.ring.mp { color: var(--protein); }
+.ring.mc { color: var(--indigo); }
+.ring.mf { color: var(--orange); }
+.ring.over { color: var(--coral); }
+.ring.in .ring-p, .ring.over .ring-p { filter: drop-shadow(0 0 6px currentColor); }
+.ring .st { font-weight: 700; color: var(--text); }
+.ring .st.in { color: var(--green-text); }
+.ring .st.over { color: var(--coral); }
+.kcal-line { text-align: center; margin: 12px 0 4px; font-size: 15px; }
+.kcal-line b { font-size: 18px; font-variant-numeric: tabular-nums; }
+.grid4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+.grid4 .field label { font-size: 12px; }
+.grid4 input { text-align: center; padding-left: 4px; padding-right: 4px; }
+input.filled { box-shadow: 0 0 0 2px var(--accent); }
+.ok-text { color: var(--green-text); font-weight: 600; }
+.tg-row { display: grid; grid-template-columns: 1fr 64px auto 64px; align-items: center; gap: 6px; margin: 8px 0; }
+.tg-row input { text-align: center; padding-left: 4px; padding-right: 4px; }
 .ring .ring-val, .ring .ring-l { color: var(--text); }
 
 .tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 14px; }

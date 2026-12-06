@@ -10,14 +10,16 @@ import {
 } from './logic.js';
 import { sessionsDesc, entrySummary, cardioSummary } from './progress.js';
 import { currentPhase, criterionState } from './phases.js';
-import { dayTotals, mealsOf } from './nutrition.js';
+import { dayTotals, mealsOf, hasFood } from './nutrition.js';
+
+const rnd = (v) => (v == null ? '?' : Math.round(v));
 
 /** "E 120 · KH 300 · F 80 g · 2600 kcal (3/3 Mahlzeiten)" oder null */
 function nutritionText(date) {
   const t = dayTotals(date);
-  if (!t.count) return null;
-  if (!t.counted) return `${t.count} Mahlzeiten ohne Werte`;
-  return `E ${Math.round(t.protein)} · KH ${Math.round(t.carbs)} · F ${Math.round(t.fat)} g · ${Math.round(t.kcal)} kcal (${t.counted}/${t.count} Mahlzeiten)`;
+  if (!t.count && !t.fromDay) return null;
+  if (!t.has) return `${t.count} Mahlzeiten ohne Werte`;
+  return `E ${rnd(t.protein)} · KH ${rnd(t.carbs)} · F ${rnd(t.fat)} g · ${rnd(t.kcal)} kcal (${t.fromDay ? 'Tageswerte' : `${t.counted}/${t.count} Mahlzeiten`})`;
 }
 
 const A = { green: 'G', yellow: 'Y', red: 'R' };
@@ -215,13 +217,15 @@ export function claudeSummary(weeks) {
   L.push(...(P.progs.length ? P.progs.map((p) => `${p.date} ${p.name}: ${p.text} → ${p.status === 'accepted' ? 'übernommen' : 'abgelehnt'}`) : ['keine']));
   L.push('');
   L.push('ERNÄHRUNG (Mahlzeiten, Nährwerte geschätzt)');
-  const mealDays = P.dates.filter((d) => mealsOf(d).length);
+  const mealDays = P.dates.filter(hasFood);
   if (!mealDays.length) L.push('nicht erfasst');
   for (const d of mealDays) {
-    const parts = mealsOf(d).map((m) => {
+    const t = dayTotals(d);
+    const parts = t.fromDay ? [`Tageswerte (E${rnd(t.protein)}/KH${rnd(t.carbs)}/F${rnd(t.fat)})`] : [];
+    parts.push(...mealsOf(d).map((m) => {
       const v = m.protein != null ? ` (E${m.protein}/KH${m.carbs ?? '?'}/F${m.fat ?? '?'})` : '';
       return `${m.type || 'Mahlzeit'}${m.desc ? `: ${m.desc.replace(/\s+/g, ' ')}` : m.items?.length ? `: ${m.items.map((i) => i.name).join(', ')}` : ''}${v}`;
-    });
+    }));
     L.push(`${d} ${parts.join(' · ')}`);
   }
   L.push('');
@@ -258,7 +262,7 @@ export function nutritionSummary(weeks) {
   if (goals.length) ctx.push(`meine Tagesziele: ${goals.join(', ')}`);
   if (ctx.length) { L.push(`KONTEXT: ${ctx.join(' · ')}`); L.push(''); }
 
-  const mealDays = P.dates.filter((d) => mealsOf(d).length);
+  const mealDays = P.dates.filter(hasFood);
   if (!mealDays.length) {
     L.push('Im Zeitraum sind keine Mahlzeiten erfasst.');
     return L.join('\n');
@@ -268,8 +272,9 @@ export function nutritionSummary(weeks) {
   const totals = [];
   for (const d of mealDays) {
     const tot = dayTotals(d);
-    if (tot.counted) totals.push(tot);
-    L.push(`${fmtDate(d)} (${d})${tot.counted ? ` – Summe: E ${r(tot.protein)} · KH ${r(tot.carbs)} · F ${r(tot.fat)} g · ${r(tot.kcal)} kcal${tot.counted < tot.count ? ` (nur ${tot.counted} von ${tot.count} Mahlzeiten mit Werten)` : ''}` : ''}`);
+    if (tot.has) totals.push(tot);
+    const note = tot.fromDay ? ' (Tageswerte, als Ganzes eingetragen)' : tot.counted < tot.count ? ` (nur ${tot.counted} von ${tot.count} Mahlzeiten mit Werten)` : '';
+    L.push(`${fmtDate(d)} (${d})${tot.has ? ` – Summe: E ${r(tot.protein)} · KH ${r(tot.carbs)} · F ${r(tot.fat)} g · ${r(tot.kcal)} kcal${note}` : ''}`);
     for (const m of mealsOf(d)) {
       const what = m.desc?.trim() ? m.desc.replace(/\s+/g, ' ') : '';
       const items = m.items?.length ? m.items.map((i) => (i.amount ? `${i.name} (${i.amount})` : i.name)).join(', ') : '';
@@ -282,9 +287,10 @@ export function nutritionSummary(weeks) {
   }
   L.push('');
   if (totals.length) {
-    const av = (k) => totals.reduce((n, x) => n + (x[k] || 0), 0) / totals.length;
+    // nur Tage mitzählen, an denen der jeweilige Wert erfasst ist (leere Felder zählen nicht als 0)
+    const av = (k) => { const v = totals.map((x) => x[k]).filter((x) => x != null); return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null; };
     let line = `DURCHSCHNITT (${totals.length} ${totals.length === 1 ? 'Tag' : 'Tage'} mit Werten): E ${r(av('protein'))} · KH ${r(av('carbs'))} · F ${r(av('fat'))} g · ${r(av('kcal'))} kcal`;
-    if (lastW?.weight) line += ` · Eiweiß ${fmtNum(av('protein') / lastW.weight, 1)} g/kg`;
+    if (lastW?.weight && av('protein') != null) line += ` · Eiweiß ${fmtNum(av('protein') / lastW.weight, 1)} g/kg`;
     L.push(line);
   }
   L.push(`Erfasst an ${mealDays.length} von ${P.dates.length} Tagen.`);

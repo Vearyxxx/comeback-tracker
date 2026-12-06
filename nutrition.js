@@ -7,6 +7,7 @@ import {
   $, $$, esc, isoDate, addDays, fmtDate, fmtNum, num, toast, resizeImage,
 } from './utils.js';
 import { estimateMeal } from './ai.js';
+import { ring, animateGlance } from './glance.js';
 
 export const MEAL_TYPES = ['Frühstück', 'Mittagessen', 'Abendessen', 'Snack', 'Getränk'];
 
@@ -25,17 +26,161 @@ function defaultType() {
   return h < 10 ? 'Frühstück' : h < 15 ? 'Mittagessen' : h < 17 ? 'Snack' : 'Abendessen';
 }
 
+export const MACROS = [
+  { k: 'protein', label: 'Eiweiß', em: '🥩', cls: 'mp' },
+  { k: 'carbs', label: 'Kohlenhydrate', em: '🍚', cls: 'mc' },
+  { k: 'fat', label: 'Fett', em: '🥑', cls: 'mf' },
+];
+
+/** Einzelne Mahlzeiten (ohne den Eintrag „Tageswerte“) */
 export function mealsOf(d) {
-  return S.meals.filter((m) => m.date === d).sort((a, b) => ((a.time || '') < (b.time || '') ? -1 : 1));
+  return S.meals.filter((m) => m.date === d && m.kind !== 'day').sort((a, b) => ((a.time || '') < (b.time || '') ? -1 : 1));
 }
 
-/** Tagessumme – nur Mahlzeiten mit Werten zählen */
+/** Tageswerte für den ganzen Tag (z. B. aus Claude übernommen) – liegen im Store „meals“ mit kind: 'day' */
+export function dayEntry(d) {
+  return S.meals.find((m) => m.date === d && m.kind === 'day') || null;
+}
+
+const hasVals = (m) => !!m && (m.protein != null || m.carbs != null || m.fat != null || m.kcal != null);
+
+/** Gibt es für den Tag irgendetwas zum Essen? */
+export const hasFood = (d) => mealsOf(d).length > 0 || hasVals(dayEntry(d));
+
+/**
+ * Tagessumme. Sind Tageswerte eingetragen, ersetzen sie die Summe der Mahlzeiten (sonst doppelt gezählt).
+ * Sonst zählen nur Mahlzeiten mit Werten. `has` = es gibt Werte.
+ */
 export function dayTotals(d) {
   const list = mealsOf(d);
   const withVals = list.filter((m) => m.protein != null || m.carbs != null || m.fat != null);
-  if (!withVals.length) return { count: list.length, counted: 0 };
+  const day = dayEntry(d);
+  if (hasVals(day)) {
+    return {
+      count: list.length, counted: withVals.length, has: true, fromDay: true, source: day.source,
+      protein: day.protein ?? null, carbs: day.carbs ?? null, fat: day.fat ?? null, kcal: day.kcal ?? null,
+    };
+  }
+  if (!withVals.length) return { count: list.length, counted: 0, has: false };
   const sum = (k) => withVals.reduce((n, m) => n + (m[k] || 0), 0);
-  return { count: list.length, counted: withVals.length, protein: sum('protein'), carbs: sum('carbs'), fat: sum('fat'), kcal: sum('kcal') };
+  return { count: list.length, counted: withVals.length, has: true, protein: sum('protein'), carbs: sum('carbs'), fat: sum('fat'), kcal: sum('kcal') };
+}
+
+/** Ziele: { protein: { goal, lo, hi }, …, kcal: { goal } } – goal = 100 % des Rings, lo–hi = Zielbereich */
+export function targetsOf() {
+  const t = S.meta.nutritionTargets || {};
+  const r = S.meta.nutritionRanges || {};
+  const o = { kcal: { goal: t.kcal ?? null } };
+  for (const { k } of MACROS) {
+    const goal = t[k] ?? null;
+    const [lo, hi] = r[k] || [goal, goal];
+    o[k] = { goal, lo: lo ?? goal, hi: hi ?? goal };
+  }
+  return o;
+}
+
+// ---------- Claude-Antwort lesen ----------
+const NUM = String.raw`\d{1,3}(?:\.\d{3})+(?!\d)|\d+(?:[.,]\d+)?`;
+const TOK = new RegExp(String.raw`(eiwei(?:ß|ss)(?![a-zäöü])|proteine?(?![a-zäöü])|kohlenhydrat[a-z]*|carbs?(?![a-z])|\bKH\b|fett(?![a-zäöüß])|fat(?![a-z])|kcal|kalorien|energie|\b[EF](?=\s*:?\s*\d))|(${NUM})(?:\s*(?:–|-|bis)\s*(${NUM}))?\s*(kcal|kj|g|%)?(?![a-zäöüß])`, 'gi');
+const TOTAL = /gesamt|summe|total|tagesbilanz|tageswert|ganze[nr]? tag|über den tag/i;
+
+function keyOf(w) {
+  const s = w.toLowerCase();
+  if (s.startsWith('eiwei') || s.startsWith('protein') || s === 'e') return 'protein';
+  if (s.startsWith('kohlen') || s.startsWith('carb') || s === 'kh') return 'carbs';
+  if (s.startsWith('fett') || s === 'fat' || s === 'f') return 'fat';
+  return 'kcal';
+}
+const toNum = (s) => (/^\d{1,3}(\.\d{3})+$/.test(s) ? Number(s.replace(/\./g, '')) : Number(s.replace(',', '.')));
+
+function tokens(text) {
+  const out = [];
+  TOK.lastIndex = 0;
+  let m;
+  while ((m = TOK.exec(text))) {
+    if (m[1]) { out.push({ key: keyOf(m[1]) }); continue; }
+    const unit = (m[4] || '').toLowerCase();
+    if (unit === 'kj' || unit === '%') { out.push({ skip: true }); continue; }
+    const a = toNum(m[2]);
+    const b = m[3] != null ? toNum(m[3]) : null;
+    out.push({ n: b != null ? (a + b) / 2 : a, unit }); // Bereich „80–90 g“ → Mitte
+  }
+  return out;
+}
+
+/** Werte einer Zeile: Schlüsselwort und Zahl stehen direkt nebeneinander („Eiweiß: 85 g“ oder „85 g Eiweiß“) */
+function lineVals(text) {
+  const t = tokens(text);
+  const out = {};
+  const used = new Set();
+  const iKey = t.findIndex((x) => x.key);
+  const iNum = t.findIndex((x) => x.n != null);
+  const keyFirst = iKey !== -1 && (iNum === -1 || iKey < iNum);
+  const fits = (x, key) => x && x.n != null && !used.has(x) && (key === 'kcal' ? x.unit !== 'g' : x.unit !== 'kcal');
+  t.forEach((x, i) => {
+    if (!x.key) return;
+    const pick = (keyFirst ? [t[i + 1], t[i - 1]] : [t[i - 1], t[i + 1]]).find((c) => fits(c, x.key));
+    if (pick) { used.add(pick); if (out[x.key] == null) out[x.key] = pick.n; }
+  });
+  t.forEach((x) => { if (x.unit === 'kcal' && !used.has(x) && out.kcal == null) out.kcal = x.n; });
+  return out;
+}
+
+/**
+ * Liest Eiweiß, Kohlenhydrate, Fett und kcal aus einer eingefügten Claude-Antwort.
+ * Bevorzugt eine Gesamt-/Tagessumme; ohne Summe werden mehrere Einträge addiert.
+ * Gibt { protein, carbs, fat, kcal, mode, n } zurück – fehlende Werte bleiben undefined.
+ */
+export function parseNutrition(text) {
+  const lines = String(text || '')
+    .replace(/\b\d{1,2}:\d{2}\b/g, ' ')                 // Uhrzeiten
+    .replace(/\b\d{1,2}\.\d{1,2}\.(?:\d{2,4})?/g, ' ')  // Datumsangaben
+    .split('\n');
+  let header = null;
+  const rows = lines.map((line) => {
+    let vals;
+    if (line.includes('|')) {                            // Markdown-Tabelle
+      if (/^[\s|:-]+$/.test(line)) return { vals: {}, total: false };
+      const cells = line.split('|').map((c) => c.trim());
+      const keys = cells.map((c) => { const tk = tokens(c); return tk.some((x) => x.n != null) ? null : tk.find((x) => x.key)?.key || null; });
+      if (keys.filter(Boolean).length >= 2) { header = keys; return { vals: {}, total: false }; }
+      if (header) {
+        vals = {};
+        cells.forEach((c, i) => { const k = header[i]; const n = tokens(c).find((x) => x.n != null)?.n; if (k && n != null && vals[k] == null) vals[k] = n; });
+      }
+    } else if (line.trim()) header = null;
+    if (!vals || !Object.keys(vals).length) vals = lineVals(line);
+    return { vals, total: TOTAL.test(line) };
+  });
+
+  const cnt = (o) => MACROS.concat({ k: 'kcal' }).filter(({ k }) => o[k] != null).length;
+  const round = (o) => {
+    const r = {};
+    for (const k of ['protein', 'carbs', 'fat']) if (o[k] != null) r[k] = Math.round(o[k] * 10) / 10;
+    if (o.kcal != null) r.kcal = Math.round(o.kcal);
+    return r;
+  };
+
+  // 1) Gesamt-/Tagessumme – von unten nach oben, die letzte mit mindestens 2 Werten gewinnt
+  for (let i = rows.length - 1; i >= 0; i--) {
+    if (!rows[i].total) continue;
+    const out = {};
+    for (let j = i; j < Math.min(rows.length, i + 8); j++) {
+      if (j > i && rows[j].total) break;
+      for (const [k, v] of Object.entries(rows[j].vals)) if (out[k] == null) out[k] = v;
+      if (cnt(out) === 4) break;
+    }
+    if (cnt(out) >= 2) return { ...round(out), mode: 'total', n: 1 };
+  }
+
+  // 2) Keine Summe: einzelne Werte übernehmen, mehrere addieren
+  const per = { protein: [], carbs: [], fat: [], kcal: [] };
+  rows.forEach((r) => Object.entries(r.vals).forEach(([k, v]) => per[k].push(v)));
+  const n = Math.max(...Object.values(per).map((a) => a.length));
+  if (!n) return { mode: 'none', n: 0 };
+  const out = {};
+  for (const [k, a] of Object.entries(per)) if (a.length) out[k] = a.reduce((x, y) => x + y, 0);
+  return { ...round(out), mode: n > 1 ? 'sum' : 'single', n };
 }
 
 function latestWeight(d) {
@@ -62,7 +207,11 @@ async function draw() {
   const meals = mealsOf(date);
   const t = dayTotals(date);
   const kg = latestWeight(date);
-  const targets = S.meta.nutritionTargets || {};
+  const tg = targetsOf();
+  const day = dayEntry(date);
+  const srcText = t.fromDay ? `Tageswerte${t.source === 'claude' ? ' aus Claude' : ''}${t.counted ? ' (ersetzen die Mahlzeiten-Summe)' : ''}`
+    : t.has ? `${t.counted} von ${t.count} ${t.count === 1 ? 'Mahlzeit' : 'Mahlzeiten'} mit Werten` : '';
+  const dv = (k) => (day?.[k] != null ? String(day[k]).replace('.', ',') : '');
 
   const photos = {};
   for (const m of meals) {
@@ -83,17 +232,32 @@ async function draw() {
     </div>
   </section>
 
-  <section class="card totals">
-    <h3>Tagessumme</h3>
-    ${t.counted ? `
-      <div class="macros big">
-        ${macro('Eiweiß', t.protein, 'g', targets.protein, 'p')}
-        ${macro('Kohlenh.', t.carbs, 'g', targets.carbs, 'c')}
-        ${macro('Fett', t.fat, 'g', targets.fat, 'f')}
-        ${macro('kcal', t.kcal, '', targets.kcal, 'k')}
+  <section class="card totals" id="totals">
+    <div class="row between"><h3>Tagesziele</h3><span class="muted small">${esc(srcText)}</span></div>
+    <div class="rings">${MACROS.map((M) => macroRing(M, t[M.k] ?? null, tg[M.k])).join('')}</div>
+    <div class="kcal-line">${t.kcal != null ? `🔥 <b>${fmtNum(Math.round(t.kcal), 0)}</b> kcal${tg.kcal.goal ? ` <span class="muted">von ${fmtNum(tg.kcal.goal, 0)}</span>` : ''}` : '<span class="muted">🔥 kcal: noch keine Werte</span>'}
+      ${kg && t.protein != null ? `<span class="muted small"> · Eiweiß ${fmtNum(t.protein / kg, 1)} g/kg (bei ${fmtNum(kg, 1)} kg)</span>` : ''}</div>
+    <div class="muted small">${t.has ? 'Schätzwerte, keine exakten Messungen.' : t.count ? 'Noch keine Werte – Schätzung läuft, oder unten Tageswerte eintragen.' : 'Noch nichts eingetragen.'}</div>
+  </section>
+
+  <section class="card" id="dayq">
+    <h3>Tageswerte eintragen <span class="muted small">ganzer Tag auf einmal</span></h3>
+    <button class="btn block" id="cclip">📋 Claude-Antwort einfügen &amp; speichern</button>
+    <details class="gap-top" ${day ? 'open' : ''}>
+      <summary class="small">Text einfügen oder Werte von Hand eintragen</summary>
+      <label class="lbl" for="cpaste">Claude-Antwort</label>
+      <textarea id="cpaste" rows="3" placeholder="Antwort von Claude hier einfügen – Eiweiß, Kohlenhydrate, Fett und kcal werden automatisch erkannt"></textarea>
+      <div class="small" id="chint" aria-live="polite"></div>
+      <div class="grid4 gap-top">
+        ${[['protein', 'Eiweiß g'], ['carbs', 'KH g'], ['fat', 'Fett g'], ['kcal', 'kcal']].map(([k, l]) => `<div class="field"><label for="dq-${k}">${l}</label>
+          <input id="dq-${k}" data-dq="${k}" inputmode="${k === 'kcal' ? 'numeric' : 'decimal'}" value="${dv(k)}" placeholder="–"></div>`).join('')}
       </div>
-      <div class="muted small">${t.counted} von ${t.count} Mahlzeiten mit Werten${kg ? ` · Eiweiß ${fmtNum(t.protein / kg, 1)} g/kg (bei ${fmtNum(kg, 1)} kg)` : ''} · Schätzwerte, keine exakten Messungen</div>`
-    : `<p class="muted">${t.count ? 'Noch keine Werte – Schätzung läuft oder manuell eintragen.' : 'Noch nichts eingetragen.'}</p>`}
+      <div class="row wrap gap-top">
+        <button class="btn sm" id="dsave">✓ Tageswerte speichern</button>
+        ${day ? '<button class="btn ghost sm" id="ddel">Tageswerte löschen</button>' : ''}
+      </div>
+    </details>
+    <p class="muted small">Tageswerte ersetzen für diesen Tag die Summe der einzelnen Mahlzeiten. Leere Felder bleiben leer; kcal leer = aus Eiweiß/KH/Fett berechnet.</p>
   </section>
 
   <section class="card">
@@ -124,21 +288,38 @@ async function draw() {
 
   <section class="card">
     <details>
-      <summary><b>Tagesziele</b> <span class="muted small">optional, z. B. mit Physio oder Ernährungsberatung festgelegt</span></summary>
-      <div class="grid2">
-        ${['protein', 'carbs', 'fat', 'kcal'].map((k) => `<div class="field"><label>${{ protein: 'Eiweiß (g)', carbs: 'Kohlenhydrate (g)', fat: 'Fett (g)', kcal: 'kcal' }[k]}</label>
-          <input data-target="${k}" inputmode="numeric" value="${targets[k] ?? ''}" placeholder="–"></div>`).join('')}
-      </div>
+      <summary><b>Zielbereiche ändern</b> <span class="muted small">Ring voll = Mitte des Bereichs</span></summary>
+      ${MACROS.map((M) => `<div class="tg-row"><span>${M.em} ${M.label} (g)</span>
+        <input data-lo="${M.k}" inputmode="numeric" value="${tg[M.k].lo ?? ''}" placeholder="von" aria-label="${M.label} von">
+        <span class="muted">–</span>
+        <input data-hi="${M.k}" inputmode="numeric" value="${tg[M.k].hi ?? ''}" placeholder="bis" aria-label="${M.label} bis"></div>`).join('')}
+      <div class="tg-row"><span>🔥 kcal <span class="muted small">(optional)</span></span>
+        <input data-target="kcal" inputmode="numeric" value="${tg.kcal.goal ?? ''}" placeholder="–" aria-label="kcal-Ziel"></div>
       <button class="btn ghost sm" id="tsave">Ziele speichern</button>
     </details>
   </section>`;
   bind();
+  animateGlance($('#totals', root));
 }
 
-function macro(label, v, unit, target, cls) {
-  const pct = target ? Math.min(100, Math.round((v / target) * 100)) : null;
-  return `<div class="mac ${cls}"><div class="v">${fmtNum(v, 0)}${unit ? ` ${unit}` : ''}</div><div class="l">${label}${target ? ` / ${target}` : ''}</div>
-    ${pct != null ? `<div class="bar"><span style="width:${pct}%"></span></div>` : ''}</div>`;
+/** Ein Makro-Ring: gegessen / Ziel, darunter was bis zum Zielbereich fehlt */
+function macroRing(M, v, tg) {
+  const val = v != null ? Math.round(v) : null;
+  const range = tg.goal == null ? null : tg.lo === tg.hi ? `${tg.goal}` : `${tg.lo}–${tg.hi}`;
+  let state = '';
+  let status;
+  if (range == null) status = 'kein Ziel – unten festlegen';
+  else if (val == null) status = 'noch nichts erfasst';
+  else if (val < tg.lo) status = `noch ${tg.lo - val}${tg.hi > tg.lo ? `–${tg.hi - val}` : ''} g`;
+  else if (val <= tg.hi) { status = '✓ im Zielbereich'; state = 'in'; } else { status = `${val - tg.hi} g über Bereich`; state = 'over'; }
+  return ring({
+    color: `${M.cls} ${state}`,
+    value: val,
+    goal: tg.goal,
+    label: `${M.em} ${M.label}`,
+    valHtml: val != null ? `${val}<small>${tg.goal != null ? `von ${tg.goal} g` : 'g'}</small>` : '–',
+    sub: `${range != null ? `Ziel ${range} g<br>` : ''}<span class="st ${state}">${status}</span>`,
+  });
 }
 
 function mealCard(m, img) {
@@ -329,9 +510,82 @@ function bind() {
   });
   $('#tsave', root).addEventListener('click', async () => {
     const t = {};
-    $$('[data-target]', root).forEach((i) => { const v = num(i.value); if (v != null) t[i.dataset.target] = v; });
+    const r = {};
+    for (const { k } of MACROS) {
+      let lo = num($(`[data-lo="${k}"]`, root).value);
+      let hi = num($(`[data-hi="${k}"]`, root).value);
+      if (lo == null && hi == null) continue;
+      lo ??= hi; hi ??= lo;
+      if (lo > hi) [lo, hi] = [hi, lo];
+      r[k] = [lo, hi];
+      t[k] = Math.round((lo + hi) / 2);
+    }
+    const kc = num($('[data-target="kcal"]', root).value);
+    if (kc != null) t.kcal = kc;
     await setMeta('nutritionTargets', t);
+    await setMeta('nutritionRanges', r);
     toast('Ziele gespeichert');
+    draw();
+  });
+
+  // ---------- Tageswerte ----------
+  const dq = (k) => $(`[data-dq="${k}"]`, root);
+  const hint = $('#chint', root);
+  const fill = (text) => {
+    const p = parseNutrition(text);
+    const found = ['protein', 'carbs', 'fat', 'kcal'].filter((k) => p[k] != null);
+    // neue Antwort ersetzt alle vier Felder (nicht erkannte bleiben leer, kcal wird dann berechnet)
+    if (found.length) {
+      ['protein', 'carbs', 'fat', 'kcal'].forEach((k) => {
+        dq(k).value = p[k] != null ? String(p[k]).replace('.', ',') : '';
+        dq(k).classList.toggle('filled', p[k] != null);
+      });
+    }
+    hint.className = `small ${found.length ? 'ok-text' : 'err'}`;
+    hint.textContent = !found.length ? 'Keine Werte erkannt – bitte von Hand eintragen.'
+      : p.mode === 'total' ? `✓ Tagessumme erkannt (${found.length} von 4 Werten)`
+        : p.mode === 'sum' ? `✓ ${p.n} Einträge addiert – bitte kurz prüfen`
+          : `✓ ${found.length} von 4 Werten erkannt`;
+    return found.length ? p : null;
+  };
+  const saveDay = async (vals, source) => {
+    const has = ['protein', 'carbs', 'fat', 'kcal'].some((k) => vals[k] != null);
+    if (!has) { toast('Bitte mindestens einen Wert eintragen'); return; }
+    if (vals.kcal == null && (vals.protein != null || vals.carbs != null || vals.fat != null)) {
+      vals.kcal = Math.round((vals.protein || 0) * 4 + (vals.carbs || 0) * 4 + (vals.fat || 0) * 9);
+    }
+    const old = dayEntry(date);
+    await saveMeal({
+      ...(old || {}), date, kind: 'day', type: 'Tageswerte', ...vals, source, savedAt: new Date().toISOString(),
+    });
+    toast(`Tageswerte gespeichert: E ${fmtNum(vals.protein, 0)} · KH ${fmtNum(vals.carbs, 0)} · F ${fmtNum(vals.fat, 0)} g`);
+    draw();
+    $('#totals', root)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
+  const fromFields = () => Object.fromEntries(['protein', 'carbs', 'fat', 'kcal'].map((k) => [k, num(k === 'kcal' ? dq(k).value.replace(/[.\s]/g, '') : dq(k).value)]));
+
+  $('#cpaste', root).addEventListener('input', (e) => { if (e.target.value.trim()) fill(e.target.value); });
+  $('#cclip', root).addEventListener('click', async () => {
+    let text = '';
+    try {
+      text = await navigator.clipboard.readText();
+    } catch {
+      $('#dayq details', root).open = true;
+      $('#cpaste', root).focus();
+      toast('Kein Zugriff auf die Zwischenablage – bitte ins Textfeld einfügen');
+      return;
+    }
+    $('#dayq details', root).open = true;
+    $('#cpaste', root).value = text;
+    const p = fill(text);
+    if (p) await saveDay(fromFields(), 'claude');
+    else toast('In der Zwischenablage wurden keine Nährwerte gefunden');
+  });
+  $('#dsave', root).addEventListener('click', () => saveDay(fromFields(), $('#cpaste', root).value.trim() ? 'claude' : 'manuell'));
+  $('#ddel', root)?.addEventListener('click', async () => {
+    if (!confirm('Tageswerte für diesen Tag löschen? Danach zählt wieder die Summe der Mahlzeiten.')) return;
+    await deleteMeal(dayEntry(date));
+    toast('Tageswerte gelöscht');
     draw();
   });
 }

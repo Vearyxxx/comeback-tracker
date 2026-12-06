@@ -43,6 +43,12 @@ export async function loadAll() {
     }
     await setMeta('photosMigrated', true);
   }
+
+  // Einmalig: Makro-Zielbereiche (vom Nutzer festgelegt) setzen – änderbar unter Essen → Tagesziele
+  if (!S.meta.nutritionRanges) {
+    await setMeta('nutritionTargets', { ...(S.meta.nutritionTargets || {}), protein: 90, carbs: 325, fat: 90 });
+    await setMeta('nutritionRanges', { protein: [85, 95], carbs: [300, 350], fat: [80, 100] });
+  }
 }
 
 // ---------- Mahlzeiten ----------

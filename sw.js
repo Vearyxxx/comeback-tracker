@@ -3,7 +3,7 @@
 // Nach einem Update siehst du die neue Version beim übernächsten Öffnen.
 // Für ein sofortiges, sauberes Update: VERSION erhöhen.
 
-const VERSION = 'v7';
+const VERSION = 'v8';
 const CACHE = `comeback-${VERSION}`;
 const ASSETS = [
   './',

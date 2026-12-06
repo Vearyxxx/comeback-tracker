@@ -49,7 +49,7 @@ function greenStreak(today) {
 const R = 42;
 const C = 2 * Math.PI * R;
 
-function ring({ color, value, goal, valHtml, label, sub, sheet = false }) {
+export function ring({ color, value, goal, valHtml, label, sub, sheet = false }) {
   const p = goal && value != null ? Math.max(0, Math.min(1, value / goal)) : 0;
   const tag = sheet ? 'button type="button" data-sheet aria-haspopup="dialog"' : 'div';
   return `<${tag} class="ring ${color} ${p >= 1 ? 'done' : ''} ${sheet ? 'ring-btn' : ''}">
@@ -179,7 +179,7 @@ export function glanceHtml() {
     ${tile({ cls: 'hrv', icon: 'wave', label: 'HRV', value: d.hrv, unit: 'ms', ...hrv })}
     ${tile({ cls: 'sleep', icon: 'moon', label: 'Schlaf', value: sleepVal, unit: 'h', sub: d.sleepScore != null ? `Sleep Score ${d.sleepScore}` : 'letzte Nacht' })}
     ${tile({ cls: 'steps', icon: 'steps', label: 'Schritte', value: d.steps != null ? fmtNum(d.steps, 0) : null, sub: 'heute' })}
-    ${tile({ cls: 'kcal', icon: 'flame', label: 'Gegessen', value: tot.kcal != null ? fmtNum(Math.round(tot.kcal), 0) : null, unit: 'kcal', sub: `${tot.counted} ${tot.counted === 1 ? 'Mahlzeit' : 'Mahlzeiten'} · geschätzt`, href: '#/essen' })}
+    ${tile({ cls: 'kcal', icon: 'flame', label: 'Gegessen', value: tot.kcal != null ? fmtNum(Math.round(tot.kcal), 0) : null, unit: 'kcal', sub: tot.fromDay ? 'Tageswerte · geschätzt' : `${tot.counted} ${tot.counted === 1 ? 'Mahlzeit' : 'Mahlzeiten'} · geschätzt`, href: '#/essen' })}
     ${tile({ cls: 'mins', icon: 'timer', label: 'Aktive Minuten', value: weekMins, unit: 'min', sub: 'diese Woche (eingetragen)', href: '#/training' })}
   </div>
 
