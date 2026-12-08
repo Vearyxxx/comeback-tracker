@@ -12,6 +12,7 @@ import * as more from './more.js';
 import * as nutrition from './nutrition.js';
 import * as tstats from './trainstats.js';
 import * as healthimport from './healthimport.js';
+import * as calendar from './calendar.js';
 import { applyCustomCats } from './workouts.js';
 
 // [Muster, Render-Funktion, aktiver Tab, Titel]
@@ -22,6 +23,7 @@ const ROUTES = [
   [/^training\/(\d+)$/, (el, m) => training.renderEditor(el, { id: Number(m[1]) }), 'training', 'Einheit bearbeiten'],
   [/^training\/statistik$/, (el) => tstats.renderStats(el), 'training', 'Trainings-Statistik'],
   [/^uebung\/(.+)$/, (el, m) => tstats.renderExercise(el, decodeURIComponent(m[1])), 'training', 'Übung'],
+  [/^kalender(?:\/(\d{4}-\d{2}-\d{2}))?$/, (el, m) => calendar.render(el, m[1]), 'training', 'Kalender'],
   [/^vorlagen$/, (el) => training.renderTemplates(el), 'training', 'Vorlagen'],
   [/^essen\/verlauf$/, (el) => nutrition.renderHistoryPage(el), 'essen', 'Ernährungs-Verlauf'],
   [/^essen(?:\/(\d{4}-\d{2}-\d{2}))?$/, (el, m) => nutrition.render(el, m[1]), 'essen', 'Ernährung'],

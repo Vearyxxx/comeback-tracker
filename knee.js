@@ -177,6 +177,7 @@ function draw() {
     </div>
     <ul class="crit-list">${phase.criteria.map((c) => { const s = criterionState(c); return `<li class="${s.done ? 'ok' : ''}">${s.done ? '✓' : '○'} ${esc(c.text)}${s.info ? ` <span class="muted tiny">${esc(s.info)}</span>` : ''}</li>`; }).join('')}</ul>
     ${phaseReady(phase) ? '<p class="small"><b>Alle Kriterien und das Physio-Okay sind eingetragen.</b> Den Wechsel in die nächste Phase startest du selbst unter Phasen.</p>' : ''}
+    <a class="btn ghost sm block" href="#/kalender">📅 Kalender: Training, Reha, Physio & Ruhetage ›</a>
     <a class="btn ghost sm block" href="#/phasen">Phasen & Kriterien bearbeiten ›</a>
   </section>
 
@@ -260,8 +261,9 @@ const FIELDS = [
   ['clearance', 'Freigabe laut Physio', 'Nur eintragen, was sie ausdrücklich freigegeben hat'],
 ];
 
-export function openPhysio(entry) {
-  const e = entry || { date: isoDate(), type: PHYSIO_TYPES[0] };
+/** Physio-Eintrag bearbeiten oder neu anlegen. opts.date = Datum für neuen Eintrag, opts.onSave = nach Speichern/Löschen */
+export function openPhysio(entry, opts = {}) {
+  const e = entry || { date: opts.date || isoDate(), type: PHYSIO_TYPES[0] };
   openSheet({
     title: entry ? 'Physio-Eintrag' : 'Neuer Physio-Eintrag',
     html: `
@@ -295,6 +297,7 @@ export function openPhysio(entry) {
         toast('Gespeichert');
         close();
         if (root?.isConnected) draw();
+        opts.onSave?.();
       });
       $('#pDel', body)?.addEventListener('click', async () => {
         if (!confirm('Diesen Physio-Eintrag löschen? Das lässt sich nicht rückgängig machen.')) return;
@@ -302,6 +305,7 @@ export function openPhysio(entry) {
         toast('Gelöscht');
         close();
         if (root?.isConnected) draw();
+        opts.onSave?.();
       });
     },
   });

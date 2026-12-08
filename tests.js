@@ -22,6 +22,7 @@ import {
 import {
   appleAcc, appleLine, appleFinish, appleTime, garminAcc, garminJson, garminFinish, garminActivitiesCsv, isActivityCsv, dailyCsv, planImport, possibleDuplicate,
 } from './healthimport.js';
+import { dayInfo, periodSummary } from './calendar.js';
 import { addDays, dateRange, weekStart } from './utils.js';
 
 const results = [];
@@ -364,6 +365,39 @@ section('Import: Abgleich & Duplikate');
   const p3 = planImport(days, [], { ...res, src: 'apple' }, { update: true });
   eq('Wert aus anderer Quelle wird nicht überschrieben', [p3.per.steps.other, p3.changes.some((c) => c.k === 'steps')], [1, false]);
   ok('kein Duplikat bei anderem Tag', !possibleDuplicate({ date: '2026-12-07', min: 40 }, [{ date: '2026-12-05', kind: 'cardio', cardio: { minutes: 40 } }]));
+}
+
+section('Trainingskalender');
+{
+  // Mo 2026-12-07 … So 2026-12-13, „heute“ = Mi 2026-12-09
+  const data = {
+    today: '2026-12-09',
+    days: {
+      '2026-12-07': { date: '2026-12-07', pain: 2, activities: ['Gehen'] },
+      '2026-12-08': { date: '2026-12-08', pain: 0, mood: 4 },
+      '2026-12-09': { date: '2026-12-09', rest: true },
+      '2026-12-05': { date: '2026-12-05', steps: 9000, src: { steps: 'garmin' }, ext: [{ id: 'garmin:1', type: 'Laufen', min: 30 }] },
+    },
+    sessions: [
+      { id: 1, date: '2026-12-07', tplId: 'a', name: 'Kraft A', kind: 'strength', cat: 'kraft', duration: 50 },
+      { id: 2, date: '2026-12-07', name: 'Rad', kind: 'cardio', cat: 'cardio', cardio: { minutes: 30 } },
+    ],
+    physio: [{ id: 5, date: '2026-12-08', type: 'Termin', nextDate: '2026-12-15' }],
+    templates: [{ id: 'a', name: 'Kraft A', kind: 'strength', cat: 'kraft', days: [1, 4] }],
+  };
+  const mo = dayInfo('2026-12-07', data);
+  eq('Montag: Kraft + Cardio + Knie + Aktivität', mo.markers, ['kraft', 'cardio', 'reha', 'act']);
+  eq('erledigter Plan zählt nicht als offen', mo.planned.length, 0);
+  const di = dayInfo('2026-12-08', data);
+  eq('Dienstag: Knie, Physio, kein Training → Ruhetag (abgeleitet)', [di.markers, di.rest], [['reha', 'physio', 'rest'], 'implicit']);
+  eq('markierter Ruhetag', dayInfo('2026-12-09', data).rest, 'marked');
+  const doo = dayInfo('2026-12-10', data);
+  eq('Donnerstag in der Zukunft: geplant, kein Ruhetag', [doo.markers, doo.rest, doo.future], [['plan'], null, true]);
+  eq('Tag ohne Eintrag bleibt leer', dayInfo('2026-12-06', data).markers, []);
+  eq('importierte Aktivität zählt als Aktivität, nicht als Ruhetag', [dayInfo('2026-12-05', data).markers, dayInfo('2026-12-05', data).rest], [['act'], null]);
+  eq('vorgemerkter Physio-Termin aus „nächster Termin“', dayInfo('2026-12-15', data).markers, ['physio']);
+  const sum = periodSummary(['2026-12-05', '2026-12-06', '2026-12-07', '2026-12-08', '2026-12-09'].map((d) => dayInfo(d, data)));
+  eq('Zusammenfassung', [sum.kraft, sum.cardio, sum.trainingDays, sum.minutes, sum.rehaDays, sum.physio, sum.actDays, sum.restMarked, sum.restImplicit], [1, 1, 1, 80, 2, 1, 2, 1, 1]);
 }
 
 // ---------- Ausgabe ----------

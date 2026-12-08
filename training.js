@@ -28,7 +28,7 @@ export function renderList(el) {
   const sessions = sessionsDesc().slice(0, 40);
 
   root.innerHTML = `
-  <div class="row between title-row"><h2 class="section-title">Training starten</h2><a class="btn ghost sm" href="#/training/statistik">📊 Statistik</a></div>
+  <div class="row between title-row"><h2 class="section-title">Training starten</h2><span class="row"><a class="btn ghost sm" href="#/kalender">📅 Kalender</a><a class="btn ghost sm" href="#/training/statistik">📊 Statistik</a></span></div>
   <section class="card" id="wkList">${workoutListHtml()}</section>
 
   ${sugg.length ? `<section class="card accent"><h3>Steigerungsvorschläge</h3>

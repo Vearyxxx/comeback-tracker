@@ -28,10 +28,10 @@ function nutritionText(date) {
 }
 
 const A = { green: 'G', yellow: 'Y', red: 'R' };
-const locText = (d) => (d.painLoc || []).map((v) => LOCATIONS.find((l) => l.v === v)?.label || v).join('/');
+export const locText = (d) => (d.painLoc || []).map((v) => LOCATIONS.find((l) => l.v === v)?.label || v).join('/');
 
 /** Reha-Tagebuch eines Tages als Textteile (nur erfasste Felder) */
-function rehaParts(d) {
+export function rehaParts(d) {
   const p = [];
   if (d.painWhen?.length) p.push(`Schmerz bei: ${d.painWhen.join(', ')}`);
   if (d.mobility) p.push(`Beweglichkeit: ${mobilityLabel(d.mobility)}`);
