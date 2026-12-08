@@ -263,7 +263,7 @@ export function daySummary(date, photoIds = []) {
   L.push('');
 
   // Erholung
-  L.push('ERHOLUNG (Garmin)');
+  L.push(`ERHOLUNG${d.src ? ' (teils importiert: ' + [...new Set(Object.values(d.src))].map((s) => ({ apple: 'Apple Health', garmin: 'Garmin', csv: 'CSV' })[s] || s).join(', ') + ')' : ''}`);
   const g = [];
   if (d.rhr != null) g.push(`Ruhepuls ${d.rhr} (Basis ${BASELINE.rhr})`);
   if (d.hrv != null) g.push(`HRV ${d.hrv} ms (Basis ${BASELINE.hrv})`);
@@ -272,7 +272,11 @@ export function daySummary(date, photoIds = []) {
   if (d.stress != null) g.push(`Stress ${d.stress}`);
   if (d.bodyBattery != null) g.push(`Body Battery ${d.bodyBattery}`);
   if (d.steps != null) g.push(`${fmtNum(d.steps, 0)} Schritte`);
+  if (d.activeMin != null) g.push(`${d.activeMin} aktive Minuten`);
+  if (d.vo2max != null) g.push(`VO2max ${fmtNum(d.vo2max, 1)}`);
+  if (d.hrvSdnn != null) g.push(`HRV SDNN (Apple) ${d.hrvSdnn} ms`);
   L.push(g.length ? g.join(' · ') : 'nicht erfasst');
+  for (const a of d.ext || []) L.push(`Aufgezeichnet: ${extText(a)}`);
   if (loadHints(S.days, date).length) L.push('Hinweis der App: Erholung schwach – heute eher leichter trainieren.');
   L.push('');
 
@@ -360,7 +364,11 @@ export function claudeSummary(weeks) {
     if (d.stress != null) g.push(`St${d.stress}`);
     if (d.bodyBattery != null) g.push(`BB${d.bodyBattery}`);
     if (d.steps != null) g.push(`${d.steps} Schritte`);
+    if (d.activeMin != null) g.push(`AM${d.activeMin}`);
+    if (d.vo2max != null) g.push(`VO2 ${fmtNum(d.vo2max, 1)}`);
+    if (d.hrvSdnn != null) g.push(`SDNN${d.hrvSdnn}`);
     if (g.length) f.push(g.join(' '));
+    if (d.ext?.length) f.push(`Aufgezeichnet: ${d.ext.map(extText).join('; ')}`);
     if (d.mood != null) f.push(`Befinden ${d.mood}/5`);
     const fs = formScore(S.days, date).score;
     if (fs != null) f.push(`Form ${fs}`);
@@ -516,16 +524,26 @@ function csv(rows) {
   return `﻿${rows.map((r) => r.map(cell).join(';')).join('\r\n')}`;
 }
 
+/** Aufgezeichnete (importierte) Aktivität als kurzer Text */
+export function extText(a) {
+  const p = [a.type];
+  if (a.min != null) p.push(`${a.min} min`);
+  if (a.km != null) p.push(`${fmtNum(a.km, 1)} km`);
+  if (a.avgHr != null) p.push(`Ø ${a.avgHr} bpm`);
+  return `${p.join(' ')} (${({ apple: 'Apple Health', garmin: 'Garmin' })[a.src] || a.src})`;
+}
+
 export function csvDays() {
   const rows = [['Datum', 'Ampel', 'vorläufig', 'Knie-Schmerz', 'Ort', 'Schwellung', 'Hinken', 'Warnzeichen', 'Morgen-Check (Folgetag)', 'Aktivitäten', 'Ruhepuls', 'HRV', 'Sleep Score', 'Schlaf (min)', 'Stress', 'Body Battery', 'Schritte', 'Befinden (1–5)', 'Tagesform (0–100)', 'Notiz',
-    'Schmerz bei', 'Beweglichkeit', 'Belastbarkeit (1–5)', 'Beugung (°)', 'Streckdefizit (°)', 'Knieumfang (cm)', 'Beschwerden', 'Getrunken (ml)']];
+    'Schmerz bei', 'Beweglichkeit', 'Belastbarkeit (1–5)', 'Beugung (°)', 'Streckdefizit (°)', 'Knieumfang (cm)', 'Beschwerden', 'Getrunken (ml)', 'VO2max', 'Aktive Minuten', 'HRV SDNN Apple (ms)', 'Importiert (Feld:Quelle)', 'Aufgezeichnete Aktivitäten']];
   for (const d of Object.values(S.days).sort((a, b) => (a.date < b.date ? -1 : 1))) {
     const a = ampel(d);
     const yn = (v) => (v === true ? 'ja' : v === false ? 'nein' : null);
     rows.push([d.date, a.color ? AMPEL_LABEL[a.color] : null, a.color ? (a.provisional ? 'ja' : 'nein') : null, d.pain, locText(d) || null,
       yn(d.swelling), yn(d.limp), alarmsOf(d).map((x) => x.label).join(', ') || null, d.morning ? morningLabel(d.morning) : null,
       (d.activities || []).join(', ') || null, d.rhr, d.hrv, d.sleepScore, d.sleepMin, d.stress, d.bodyBattery, d.steps, d.mood, formScore(S.days, d.date).score, d.note,
-      (d.painWhen || []).join(', ') || null, d.mobility ? mobilityLabel(d.mobility) : null, d.loadCap, d.romFlex, d.romExt, d.girth, d.kneeNote, d.water]);
+      (d.painWhen || []).join(', ') || null, d.mobility ? mobilityLabel(d.mobility) : null, d.loadCap, d.romFlex, d.romExt, d.girth, d.kneeNote, d.water,
+      d.vo2max, d.activeMin, d.hrvSdnn, Object.entries(d.src || {}).map(([k, s]) => `${k}:${s}`).join(', ') || null, (d.ext || []).map(extText).join('; ') || null]);
   }
   return csv(rows);
 }
@@ -605,6 +623,8 @@ const COLS = {
   stress: /stress/i,
   bodyBattery: /body ?battery/i,
   steps: /^(schritte|steps|total steps|schritte gesamt)$/i,
+  vo2max: /vo2|vo₂/i,
+  activeMin: /aktive minuten|active minutes|intensit(ät|y) ?min|trainingsminuten|exercise min/i,
 };
 
 function parseDateFlexible(s) {
@@ -662,7 +682,7 @@ export function garminPreview(text) {
       if (raw == null || raw.trim() === '' || raw.trim() === '--') continue;
       // Schritte sind ganze Zahlen: Tausenderpunkte/-kommas ("8.432", "8,432") entfernen
       const v = key === 'sleepMin' ? parseDuration(raw) : key === 'steps' ? parseNumber(raw.replace(/[.,\s]/g, '')) : parseNumber(raw);
-      if (v != null) rec[key] = key === 'sleepMin' ? v : Math.round(v);
+      if (v != null) rec[key] = key === 'sleepMin' ? v : key === 'vo2max' ? Math.round(v * 10) / 10 : Math.round(v);
     }
     if (Object.keys(rec).length > 1) records.push(rec);
   }

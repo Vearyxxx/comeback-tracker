@@ -11,6 +11,7 @@ import * as week from './week.js';
 import * as more from './more.js';
 import * as nutrition from './nutrition.js';
 import * as tstats from './trainstats.js';
+import * as healthimport from './healthimport.js';
 import { applyCustomCats } from './workouts.js';
 
 // [Muster, Render-Funktion, aktiver Tab, Titel]
@@ -29,6 +30,7 @@ const ROUTES = [
   [/^phasen$/, (el) => phases.render(el), 'reha', 'Phasen'],
   [/^woche$/, (el) => week.render(el), 'mehr', 'Wochen-Check'],
   [/^mehr$/, (el) => more.render(el), 'mehr', 'Berichte & Daten'],
+  [/^import$/, (el) => healthimport.render(el), 'mehr', 'Daten importieren'],
 ];
 
 let lastPath = null;

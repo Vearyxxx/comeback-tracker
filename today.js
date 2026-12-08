@@ -1,6 +1,6 @@
 // Tages-Check: Knie, Aktivitäten, Garmin-Werte, Morgen-Check für den Vortag. Speichert automatisch.
 
-import { S, saveDay } from './store.js';
+import { S, saveDay, saveSession } from './store.js';
 import { $, $$, esc, isoDate, addDays, fmtDate, num, debounce, weekStart, toast } from './utils.js';
 import {
   ampel, MORNING, ALARMS, alarmsOf, LOCATIONS, ACTIVITIES, redStreak, loadHints, THRESH,
@@ -11,6 +11,19 @@ import { glanceHtml, animateGlance, openTileEditor } from './glance.js';
 import { openTrainingSheet } from './workouts.js';
 import { shareCardHtml, bindShare } from './share.js';
 import { MOODS } from './insights.js';
+import { extText } from './reports.js';
+
+const SRC = { apple: 'Apple Health', garmin: 'Garmin', csv: 'CSV' };
+/** Kennzeichnung importierter Werte */
+const SRC_SHORT = { apple: 'Apple', garmin: 'Garmin', csv: 'CSV' };
+const srcTag = (d, k) => (d.src?.[k] ? ` <span class="src-tag" title="importiert aus ${SRC[d.src[k]] || d.src[k]} – wird zu deinem Wert, sobald du ihn änderst">${SRC_SHORT[d.src[k]] || d.src[k]}</span>` : '');
+/** Aufgezeichnete Aktivität → Kategorie für „Als Training übernehmen“ */
+function extCat(type) {
+  if (/kraft|core/i.test(type)) return 'kraft';
+  if (/hiit/i.test(type)) return 'hiit';
+  if (/yoga|dehn|pilates|stretch|mobil/i.test(type)) return 'stretching';
+  return 'cardio';
+}
 
 let date;
 let root;
@@ -157,23 +170,33 @@ function draw() {
     <div class="chips" id="act">
       ${ACTIVITIES.map((a) => `<button class="chip ${acts.includes(a) ? 'on' : ''}" data-v="${esc(a)}">${esc(a)}</button>`).join('')}
     </div>
+    ${(d.ext || []).length ? `<div class="ext-list">${d.ext.map((a) => {
+      const linked = S.sessions.some((s) => s.extId === a.id);
+      return `<div class="ext-row"><span class="small">⌚ ${a.time ? `<span class="muted">${esc(a.time)}</span> ` : ''}${esc(extText(a))}${a.name && a.name !== a.type ? ` <span class="muted">· ${esc(a.name)}</span>` : ''}</span>
+        ${linked ? '<span class="muted small">als Training ✓</span>' : `<button class="btn ghost sm" data-ext="${esc(a.id)}">Als Training übernehmen</button>`}</div>`;
+    }).join('')}</div>` : ''}
     <label class="lbl" for="note">Notiz</label>
     <textarea id="note" rows="3" placeholder="optional">${esc(d.note || '')}</textarea>
   </section>
 
   <section class="card" id="garmin" style="scroll-margin-top: 70px">
-    <h3>Garmin-Werte <span class="muted small">alle optional</span></h3>
+    <h3>Gesundheitswerte <span class="muted small">alle optional</span></h3>
     <div class="grid2">
-      ${numField('rhr', 'Ruhepuls', 'bpm', d.rhr)}
-      ${numField('hrv', 'HRV', 'ms', d.hrv)}
-      ${numField('sleepScore', 'Sleep Score', '', d.sleepScore)}
-      <div class="field"><label>Schlafdauer</label>
+      ${numField('rhr', `Ruhepuls <span class="muted">(bpm)</span>${srcTag(d, 'rhr')}`, '', d.rhr)}
+      ${numField('hrv', `HRV <span class="muted">(ms)</span>${srcTag(d, 'hrv')}`, '', d.hrv)}
+      ${numField('sleepScore', `Sleep Score${srcTag(d, 'sleepScore')}`, '', d.sleepScore)}
+      <div class="field"><label>Schlafdauer${srcTag(d, 'sleepMin')}</label>
         <div class="row"><input id="sleepH" type="number" inputmode="numeric" placeholder="h" value="${sleepH}">
         <input id="sleepM" type="number" inputmode="numeric" placeholder="min" value="${sleepM}"></div></div>
-      ${numField('stress', 'Stress', '', d.stress)}
-      ${numField('bodyBattery', 'Body Battery', '', d.bodyBattery)}
-      ${numField('steps', 'Schritte', '', d.steps)}
+      ${numField('stress', `Stress${srcTag(d, 'stress')}`, '', d.stress)}
+      ${numField('bodyBattery', `Body Battery${srcTag(d, 'bodyBattery')}`, '', d.bodyBattery)}
+      ${numField('steps', `Schritte${srcTag(d, 'steps')}`, '', d.steps)}
+      ${numField('activeMin', `Aktive Min.${srcTag(d, 'activeMin')}`, '', d.activeMin)}
+      ${numField('vo2max', `VO₂max${srcTag(d, 'vo2max')}`, '', d.vo2max, 'decimal')}
+      ${d.hrvSdnn != null ? numField('hrvSdnn', `HRV SDNN <span class="muted">(ms)</span>${srcTag(d, 'hrvSdnn')}`, '', d.hrvSdnn) : ''}
     </div>
+    ${d.src ? '<p class="muted small">Markierte Werte wurden importiert. Änderst du einen, gilt er als dein eigener Wert und wird bei späteren Importen nicht überschrieben.</p>' : ''}
+    <a class="small" href="#/import">⌚ Werte aus Apple Health oder Garmin importieren ›</a>
   </section>
   <p class="muted small center">Wird automatisch auf diesem Gerät gespeichert.</p>
   <h2 class="section-title">An Claude</h2>`;
@@ -220,10 +243,12 @@ const saveText = debounce(() => update(() => {}, false), 500);
 
 function readInputs(d) {
   if (!$('#note', root)) return; // Ansicht wurde inzwischen verlassen
-  for (const inp of $$('[data-num]', root)) d[inp.dataset.num] = num(inp.value);
+  // Änderst du einen importierten Wert, wird er zu deinem eigenen (Herkunft entfernen)
+  const own = (k, v) => { if (d.src?.[k] && d[k] !== v) { d.src = { ...d.src }; delete d.src[k]; if (!Object.keys(d.src).length) delete d.src; } d[k] = v; };
+  for (const inp of $$('[data-num]', root)) own(inp.dataset.num, num(inp.value));
   const h = num($('#sleepH', root).value);
   const m = num($('#sleepM', root).value);
-  d.sleepMin = h == null && m == null ? null : (h || 0) * 60 + (m || 0);
+  own('sleepMin', h == null && m == null ? null : (h || 0) * 60 + (m || 0));
   d.note = $('#note', root).value.trim();
   const kn = $('#kneeNote', root);
   if (kn) d.kneeNote = kn.value.trim();
@@ -291,6 +316,18 @@ function bind() {
   $$('[data-alarm]', root).forEach((cb) => cb.addEventListener('change', () => {
     update((d) => { d.alarms = { ...(d.alarms || {}), [cb.dataset.alarm]: cb.checked }; });
     if (cb.checked) toast('Warnzeichen gespeichert – bitte Arzt oder Physio kontaktieren');
+  }));
+
+  $$('[data-ext]', root).forEach((b) => b.addEventListener('click', async () => {
+    const a = (cur().ext || []).find((x) => x.id === b.dataset.ext);
+    if (!a || S.sessions.some((s) => s.extId === a.id)) return;
+    const cat = extCat(a.type);
+    const base = { date, name: a.name && a.name !== a.type ? `${a.type} – ${a.name}` : a.type, cat, note: `Aus ${SRC[a.src] || a.src} übernommen`, extId: a.id, source: a.src, startedAt: Date.now() };
+    await saveSession(cat === 'kraft' ? { ...base, kind: 'strength', duration: a.min, exercises: [] }
+      : { ...base, kind: 'cardio', cardio: { minutes: a.min, mode: null, intervals: '', avgHr: a.avgHr, pain: null } });
+    toast('Als Training eingetragen');
+    draw();
+    drawGlance(true);
   }));
 
   for (const inp of [...$$('[data-num]', root), $('#sleepH', root), $('#sleepM', root), $('#note', root), $('#kneeNote', root)]) {

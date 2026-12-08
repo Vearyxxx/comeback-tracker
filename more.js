@@ -1,16 +1,15 @@
-// Mehr: Wochen-Check, Berichte, Backup/Export, Garmin-Import, Profil, Hinweise.
+// Mehr: Wochen-Check, Berichte, Backup/Export, Link zum Gesundheitsdaten-Import, Profil, Hinweise.
 
 import { S, setMeta } from './store.js';
 import {
   $, esc, isoDate, download, copyText, toast, fmtDate, daysBetween,
 } from './utils.js';
 import {
-  physioReport, claudeSummary, nutritionSummary, exportJson, importJson, csvDays, csvTraining, csvWeights, csvNutrition, csvPhysio, garminPreview, garminApply,
+  physioReport, claudeSummary, nutritionSummary, exportJson, importJson, csvDays, csvTraining, csvWeights, csvNutrition, csvPhysio,
 } from './reports.js';
 import { DISCLAIMER } from './common.js';
 
 let root;
-let garmin = null;
 
 export function render(el) {
   root = el;
@@ -75,12 +74,7 @@ async function draw() {
     <input type="file" id="importJson" accept="application/json,.json">
   </section>
 
-  <section class="card">
-    <h3>Garmin-CSV importieren <span class="muted small">experimentell</span></h3>
-    <p class="muted small">CSV-Export aus Garmin Connect (z. B. Schlaf, HRV, Ruhepuls, Stress). Erkannte Spalten füllen nur leere Felder – vorhandene Einträge werden nicht überschrieben.</p>
-    <input type="file" id="garminFile" accept=".csv,text/csv">
-    <div id="garminOut"></div>
-  </section>
+  <a class="card linkcard" href="#/import">⌚ Gesundheitsdaten importieren (Apple Health, Garmin, CSV) ›</a>
 
   <section class="card">
     <h3>Profil-Text für Claude</h3>
@@ -154,25 +148,6 @@ function bind() {
       location.hash = '#/heute';
     } catch (err) {
       alert(`Import fehlgeschlagen: ${err.message}`);
-    }
-  });
-
-  $('#garminFile', root).addEventListener('change', async (e) => {
-    const f = e.target.files[0];
-    if (!f) return;
-    const out = $('#garminOut', root);
-    try {
-      garmin = garminPreview(await f.text());
-      const cols = Object.entries(garmin.columns).map(([k, h]) => `${k} ← „${esc(h)}“`).join('<br>');
-      out.innerHTML = `<p class="small">Erkannte Spalten:<br>${cols}</p>
-        <p class="small">${garmin.records.length} Tage mit Werten (${esc(garmin.records[0]?.date || '')} … ${esc(garmin.records.at(-1)?.date || '')}).</p>
-        <button class="btn sm" id="garminGo">Leere Felder auffüllen</button>`;
-      $('#garminGo', root).addEventListener('click', async () => {
-        const n = await garminApply(garmin.records);
-        out.innerHTML = `<p class="small">${n} Werte übernommen.</p>`;
-      });
-    } catch (err) {
-      out.innerHTML = `<p class="small">Konnte die Datei nicht lesen: ${esc(err.message)}</p>`;
     }
   });
 

@@ -10,7 +10,7 @@ Mobile Web-App (PWA) für Training, Knie, Erholung und Gewicht – auf Deutsch, 
 
 | Bereich | Inhalt |
 |---|---|
-| **Heute** | Übersicht „Auf einen Blick“: Fortschrittsringe (Training/Woche, Eiweiß, Schlaf), Kacheln (Ruhepuls, HRV, Schlaf, Schritte, kcal, aktive Minuten), Serien-Badges, letzte Workouts. Darunter der Tages-Check in < 60 s: Knie-Schmerz 0–10, Ort, Schwellung, Hinken, Warnzeichen, Aktivitäten, Notiz, Garmin-Werte. Befinden 1–5, Morgen-Check für den Vortag. Kacheln über „Anpassen“ wählbar und sortierbar. Automatisches Speichern. Ganz unten (und auf Essen): **„Tag an Claude schicken“** – Tageszusammenfassung als Text plus Essensfotos über das Teilen-Menü (oder nur Text kopieren). |
+| **Heute** | Übersicht „Auf einen Blick“: Fortschrittsringe (Training/Woche, Eiweiß, Schlaf), Kacheln (Ruhepuls, HRV, Schlaf, Schritte, kcal, aktive Minuten), Serien-Badges, letzte Workouts. Darunter der Tages-Check in < 60 s: Knie-Schmerz 0–10, Ort, Schwellung, Hinken, Warnzeichen, Aktivitäten, Notiz, Gesundheitswerte (importierte markiert, aufgezeichnete Aktivitäten mit „Als Training übernehmen“). Befinden 1–5, Morgen-Check für den Vortag. Kacheln über „Anpassen“ wählbar und sortierbar. Automatisches Speichern. Ganz unten (und auf Essen): **„Tag an Claude schicken“** – Tageszusammenfassung als Text plus Essensfotos über das Teilen-Menü (oder nur Text kopieren). |
 | **Knie-Ampel** | Grün / Gelb / Rot aus dem Tages-Check + Morgen-Check. Ohne Morgen-Check „vorläufig“. Rot > 7 Tage → „Physio kontaktieren“. Warnzeichen → sofort „Arzt oder Physio kontaktieren“. |
 | **Training** | Pläne mit geplanten Wochentagen (Wochenplan mit erledigt/offen), eigene Übungen mit Beschreibung, Pausenzeit und optional Bild/GIF, vorhandene Übungen in andere Pläne übernehmen, eigene Kategorien. Pro Satz kg, Wdh./Sek., Knie-Schmerz; Live-Volumen, Pausen-Timer, Meldung bei neuer Bestleistung. Steigerungsvorschlag nach 2 Einheiten oben + Ampel grün (max. 1× pro Übung und Woche) – wird nie automatisch übernommen. |
 | **Trainings-Statistik** | Wochenvergleich (diese/letzte Woche/Ø davor), Monatskalender, Einheiten/Minuten/Volumen pro Woche, Cardio-Auswertung (Minuten, Ø Puls, Knie dabei), Übungsliste mit Bestleistungen und Übungs-Detail (Verlauf, Diagramme). Volumen = kg × Wdh., nur Sätze mit beiden Angaben. |
@@ -18,7 +18,7 @@ Mobile Web-App (PWA) für Training, Knie, Erholung und Gewicht – auf Deutsch, 
 | **Verlauf** | Performance-Dashboard: **Tagesform-Score** (0–100 aus HRV, Ruhepuls, Schlaf, Schlafqualität, Befinden, Body Battery, Knie – nur vorhandene Werte, mit Datengrundlage), **Performance Insights** (Ruhepuls-, HRV-, Schlaf-, Knie-Trend, Trainingskonstanz, Schlaf ↔ Befinden – jeweils mit n), Wochenübersicht, Vergleich 7/30/90 Tage, Monate & Quartale, Ampel-Kalender, Diagramme 4 Wochen bis 1 Jahr. |
 | **Reha** | Knie-Verlauf (Schmerz mit Ø 7 Tage und Trend, Ort, Situationen, Beweglichkeit, Belastbarkeit, Umfang, Winkel), Reaktion am Morgen nach Aktivitäten, Physio-Termine mit Rückmeldungen, Übungen, Einschränkungen und *Freigaben laut Physio* (getrennt von der automatischen Ampel), Phasen-Fortschritt. |
 | **Phasen** | 5 Phasen mit bearbeitbaren Kriterien (über Reha erreichbar). Physio-Okay ist immer ein eigenes Häkchen. |
-| **Mehr** | Wochen-Check (Gewicht, Essensfotos), Physio-Bericht (Text + PDF), „Für Claude zusammenfassen“, „Nur Essen für Claude“ (1/2/4 Wochen, direkt kopiert), JSON-Backup/-Wiederherstellung, CSV-Export, Garmin-CSV-Import (experimentell). |
+| **Mehr** | Wochen-Check (Gewicht, Essensfotos), Physio-Bericht (Text + PDF), „Für Claude zusammenfassen“, „Nur Essen für Claude“ (1/2/4 Wochen, direkt kopiert), JSON-Backup/-Wiederherstellung, CSV-Export, **Gesundheitsdaten importieren** (Apple Health, Garmin, CSV). |
 
 ## Lokal starten (am PC)
 
@@ -145,7 +145,9 @@ comeback-tracker/          (alles in einer Ebene, keine Unterordner)
 ├─ logic.js                Ampel, Hinweise, Vorlagen, Phasen, Profil
 ├─ progress.js             Letzte Werte, Steigerungsvorschläge
 ├─ charts.js               SVG-Diagramme
-├─ reports.js              Berichte, Export/Import, Garmin-CSV
+├─ reports.js              Berichte, Export/Import, Spalten-Erkennung für Tageswerte-CSV
+├─ healthimport.js         Import Apple Health / Garmin / CSV, Herkunft, Duplikat-Schutz
+├─ zip.js                  ZIP-Leser (Streaming, lokal) für Export-Dateien
 ├─ ai.js                   Nährwert-Schätzung über die Claude API
 └─ Bildschirme:            today, training, nutrition, dashboard, phases, week, more, common (.js)
 ```
@@ -156,8 +158,27 @@ comeback-tracker/          (alles in einer Ebene, keine Unterordner)
 - Neue Aktivität für den Tages-Check: Liste `ACTIVITIES` in `logic.js`.
 - Neue Ansicht: neue Datei anlegen, Route in `app.js` eintragen, Datei in `sw.js → ASSETS` ergänzen.
 
-## Garmin-CSV-Import (experimentell)
+## Gesundheitsdaten importieren (Apple Health, Garmin, CSV)
 
-Garmin Connect (Web) bietet bei einigen Berichten (z. B. Schlaf, HRV-Status, Stress) einen CSV-Export. Die App erkennt Spalten an der Überschrift
-(Datum, Ruhepuls, HRV, Sleep Score, Schlafdauer, Stress, Body Battery – deutsch oder englisch), zeigt die Zuordnung an und **füllt nur leere Felder**.
-Eine direkte Garmin- oder Apple-Health-Anbindung gibt es in Version 1 bewusst nicht.
+*Mehr → Gesundheitsdaten importieren* (`#/import`). Die Datei wird **nur auf dem Gerät gelesen**, nichts wird hochgeladen.
+
+| Quelle | So exportieren | Was übernommen wird |
+| --- | --- | --- |
+| **Apple Health** | Health-App → Profilbild → „Alle Gesundheitsdaten exportieren“ → In Dateien sichern → `export.zip` wählen | Ruhepuls, HRV (SDNN), VO₂max, Schlafdauer, Schritte, Trainingsminuten, Workouts |
+| **Garmin – Datenexport** | Garmin-Konto → Datenverwaltung → „Daten exportieren“ (Link per E-Mail) → ZIP wählen | Ruhepuls, HRV, VO₂max, Schlafdauer, Sleep Score, Stress, Body Battery (Höchstwert), Schritte, Intensitätsminuten, Aktivitäten |
+| **Garmin – Aktivitäten-CSV** | connect.garmin.com → Aktivitäten → „CSV exportieren“ | Aktivitäten (Art, Dauer, Distanz, Ø Puls, kcal) |
+| **Tageswerte-CSV** | Berichte in Garmin Connect (Web) oder eigener Kurzbefehl, auch als Text einfügbar | Spalten werden an der Überschrift erkannt (deutsch/englisch) |
+
+Regeln:
+- **Leere Felder werden gefüllt, deine eigenen Werte nie überschrieben.** Vor dem Übernehmen zeigt eine Vorschau pro Wert: neu / aktualisiert / gleich / deine bleiben / andere Quelle.
+- Importierte Werte merken sich ihre Herkunft (`day.src`) und sind auf *Heute* mit „Apple“/„Garmin“ markiert. Änderst du einen, wird er zu deinem eigenen Wert.
+- „Früher importierte Werte aktualisieren“ ersetzt nur Werte **derselben Quelle** – Garmin überschreibt keine Apple-Werte und umgekehrt.
+- Aktivitäten landen als **„Aufgezeichnet“** beim Tag (mit ID, ein zweiter Import legt nichts doppelt an) – nicht automatisch als Training. Mit *Als Training übernehmen* wird daraus eine Einheit; liegt am selben Tag schon ein eigenes Training, weist die Vorschau darauf hin.
+- Schritte/Trainingsminuten von iPhone **und** Uhr werden nicht addiert: pro Tag zählt die Quelle mit dem höheren Wert. Schlaf zählt zum Aufwach-Tag, nur echte Schlafphasen („Im Bett“ zählt nicht).
+- Apple misst HRV als **SDNN**, Garmin als nächtlichen RMSSD-Durchschnitt. Die Werte sind nicht vergleichbar; Apple-HRV wird deshalb getrennt gespeichert und fließt nicht in Ampel-Hinweise oder Tagesform ein.
+- *Alle importierten Daten entfernen* löscht nur Importiertes; eigene Einträge bleiben.
+
+**Grenzen (ehrlich):** Ein automatischer Hintergrund-Abgleich ist nicht möglich. Eine Web-App darf HealthKit nicht lesen (nur native iOS-Apps), und Garmins
+Health-/Activity-API ist nur für zugelassene Firmen mit eigenem Server freigegeben. Das Format des Garmin-Datenexports ist nicht offiziell dokumentiert;
+die App liest es tolerant, die Vorschau zeigt, was erkannt wurde. Große Apple-Exporte werden gestreamt gelesen (ZIP-Entpacken braucht iOS 16.4 oder neuer;
+sonst die ZIP in der Dateien-App entpacken und `export.xml` wählen).

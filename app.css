@@ -735,3 +735,12 @@ p .legend i { margin: 0 3px 0 8px; vertical-align: middle; }
 #favs small { margin-left: 4px; }
 table.simple thead th { color: var(--muted); font-weight: 600; font-size: 12px; }
 @media (max-width: 380px) { .item-vals input { font-size: 13px; padding: 5px 3px; } }
+/* ---------- Phase 6: Gesundheitsdaten-Import ---------- */
+.src-tag { display: inline-block; margin-left: 6px; padding: 1px 7px; border-radius: 999px; font-size: 10px; font-weight: 700; letter-spacing: .02em; text-transform: none; color: #2ee6d6; background: rgba(46, 230, 214, .12); border: 1px solid rgba(46, 230, 214, .35); vertical-align: 1px; }
+.ext-list { margin-top: 10px; display: flex; flex-direction: column; gap: 6px; }
+.ext-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 10px; border-radius: 12px; background: var(--fill); }
+.ext-row .btn { flex: none; }
+ul.plain { list-style: none; padding: 0; margin: 6px 0; }
+ul.plain li { padding: 4px 0; border-bottom: 1px solid var(--line); }
+ul.plain li:last-child { border-bottom: 0; }
+#prog:empty { display: none; }

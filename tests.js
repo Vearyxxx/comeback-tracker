@@ -19,6 +19,9 @@ import { parseNutrition } from './nutrition.js';
 import {
   parseGrams, scaleItem, fromPer100, sumItems, kcalFrom, kcalRange, incompleteReasons, avgTotals, nutritionPeriods,
 } from './foods.js';
+import {
+  appleAcc, appleLine, appleFinish, appleTime, garminAcc, garminJson, garminFinish, garminActivitiesCsv, isActivityCsv, dailyCsv, planImport, possibleDuplicate,
+} from './healthimport.js';
 import { addDays, dateRange, weekStart } from './utils.js';
 
 const results = [];
@@ -282,6 +285,85 @@ section('Trainingsplan & Kategorien');
   eq('Einheit mit eigener Kategorie', catOf({ cat: 'c-test', kind: 'cardio' }), 'c-test');
   applyCustomCats([]);
   eq('gelöschte Kategorie fällt auf Art zurück', catOf({ cat: 'c-test', kind: 'cardio' }), 'cardio');
+}
+
+section('Import: Apple Health');
+{
+  const acc = appleAcc('2026-12-01');
+  const rec = (type, src, start, end, value, unit = 'count') => `  <Record type="${type}" sourceName="${src}" unit="${unit}" startDate="${start}" endDate="${end}" value="${value}"/>`;
+  [
+    '<?xml version="1.0" encoding="UTF-8"?>',
+    rec('HKQuantityTypeIdentifierStepCount', 'iPhone', '2026-12-05 08:00:00 +0100', '2026-12-05 08:10:00 +0100', 3000),
+    rec('HKQuantityTypeIdentifierStepCount', 'iPhone', '2026-12-05 12:00:00 +0100', '2026-12-05 12:10:00 +0100', 2000),
+    rec('HKQuantityTypeIdentifierStepCount', 'Apple Watch', '2026-12-05 08:00:00 +0100', '2026-12-05 08:10:00 +0100', 5600),
+    rec('HKQuantityTypeIdentifierStepCount', 'iPhone', '2026-11-20 08:00:00 +0100', '2026-11-20 08:10:00 +0100', 999),
+    rec('HKQuantityTypeIdentifierRestingHeartRate', 'Apple Watch', '2026-12-05 00:00:00 +0100', '2026-12-05 23:59:00 +0100', 53, 'count/min'),
+    `  <Record type="HKQuantityTypeIdentifierHeartRateVariabilitySDNN" sourceName="Apple Watch" unit="ms" startDate="2026-12-05 03:00:00 +0100" endDate="2026-12-05 03:01:00 +0100" value="40">`,
+    '   <HeartRateVariabilityMetadataList>', '   </HeartRateVariabilityMetadataList>', '  </Record>',
+    rec('HKQuantityTypeIdentifierHeartRateVariabilitySDNN', 'Apple Watch', '2026-12-05 05:00:00 +0100', '2026-12-05 05:01:00 +0100', 50, 'ms'),
+    rec('HKQuantityTypeIdentifierVO2Max', 'Apple Watch', '2026-12-05 18:00:00 +0100', '2026-12-05 18:00:00 +0100', 47.34, 'mL/min·kg'),
+    rec('HKQuantityTypeIdentifierAppleExerciseTime', 'Apple Watch', '2026-12-05 18:00:00 +0100', '2026-12-05 18:01:00 +0100', 31, 'min'),
+    `  <Record type="HKCategoryTypeIdentifierSleepAnalysis" sourceName="Apple Watch" startDate="2026-12-04 23:00:00 +0100" endDate="2026-12-04 23:30:00 +0100" value="HKCategoryValueSleepAnalysisInBed"/>`,
+    `  <Record type="HKCategoryTypeIdentifierSleepAnalysis" sourceName="Apple Watch" startDate="2026-12-04 23:10:00 +0100" endDate="2026-12-05 02:10:00 +0100" value="HKCategoryValueSleepAnalysisAsleepCore"/>`,
+    `  <Record type="HKCategoryTypeIdentifierSleepAnalysis" sourceName="Apple Watch" startDate="2026-12-05 02:10:00 +0100" endDate="2026-12-05 02:40:00 +0100" value="HKCategoryValueSleepAnalysisAwake"/>`,
+    `  <Record type="HKCategoryTypeIdentifierSleepAnalysis" sourceName="Apple Watch" startDate="2026-12-05 02:40:00 +0100" endDate="2026-12-05 06:40:00 +0100" value="HKCategoryValueSleepAnalysisAsleepDeep"/>`,
+    ' <Workout workoutActivityType="HKWorkoutActivityTypeCycling" duration="45.5" durationUnit="min" sourceName="Apple Watch" startDate="2026-12-05 17:00:00 +0100" endDate="2026-12-05 17:45:30 +0100">',
+    '  <WorkoutStatistics type="HKQuantityTypeIdentifierHeartRate" startDate="x" endDate="y" average="128.4" minimum="90" maximum="160" unit="count/min"/>',
+    '  <WorkoutStatistics type="HKQuantityTypeIdentifierDistanceCycling" startDate="x" endDate="y" sum="18.26" unit="km"/>',
+    '  <WorkoutStatistics type="HKQuantityTypeIdentifierActiveEnergyBurned" startDate="x" endDate="y" sum="410" unit="kcal"/>',
+    ' </Workout>',
+    ' <Workout workoutActivityType="HKWorkoutActivityTypeWalking" duration="1200" durationUnit="s" sourceName="iPhone" startDate="2026-11-01 10:00:00 +0100" endDate="x"/>',
+  ].forEach((l) => appleLine(acc, l));
+  const r = appleFinish(acc);
+  const d = r.days['2026-12-05'];
+  eq('Zeit mit Zeitzone', appleTime('2026-12-05 08:00:00 +0100'), Date.parse('2026-12-05T07:00:00Z'));
+  eq('Schritte: Quelle mit höherem Wert statt doppelt', d.steps, 5600);
+  eq('Ruhepuls, HRV-SDNN (Ø), VO2max, Trainingsminuten', [d.rhr, d.hrvSdnn, d.vo2max, d.activeMin], [53, 45, 47.3, 31]);
+  eq('Schlaf: nur „Asleep“, Nacht zählt zum Aufwach-Tag', d.sleepMin, 420);
+  eq('Garmin-HRV bleibt leer (anderes Messverfahren)', d.hrv, undefined);
+  eq('Tage vor dem Zeitraum werden ignoriert', Object.keys(r.days), ['2026-12-05']);
+  eq('Workout mit Puls, Distanz, kcal', r.activities.map((a) => [a.type, a.min, a.km, a.avgHr, a.kcal, a.date, a.time]), [['Radfahren', 46, 18.3, 128, 410, '2026-12-05', '17:00']]);
+}
+section('Import: Garmin');
+{
+  const acc = garminAcc('2026-12-01');
+  garminJson(acc, [{ calendarDate: '2026-12-05', totalSteps: 8400, restingHeartRate: 51, moderateIntensityMinutes: 20, vigorousIntensityMinutes: 10,
+    allDayStress: { aggregatorList: [{ type: 'TOTAL', averageStressLevel: 28 }, { type: 'AWAKE', averageStressLevel: 35 }] },
+    bodyBattery: { bodyBatteryStatList: [{ bodyBatteryStatType: 'LOWEST', statsValue: 20 }, { bodyBatteryStatType: 'HIGHEST', statsValue: 85 }] } },
+  { calendarDate: '2026-11-01', totalSteps: 100 }]);
+  garminJson(acc, [{ calendarDate: '2026-12-05', deepSleepSeconds: 5400, lightSleepSeconds: 14400, remSleepSeconds: 5400, awakeSleepSeconds: 600, sleepScores: { overallScore: 81 } }]);
+  garminJson(acc, [{ calendarDate: { date: '2026-12-05' }, vo2MaxValue: 52 }]);
+  garminJson(acc, { hrvSummaries: [{ calendarDate: '2026-12-05', lastNightAvg: 61 }] });
+  garminJson(acc, [{ summarizedActivitiesExport: [{ activityId: 77, name: 'Rad locker', activityType: 'road_biking', startTimeLocal: Date.parse('2026-12-05T17:00:00Z'), duration: 2700000, distance: 1830000, avgHr: 125.6 }] }]);
+  const r = garminFinish(acc);
+  eq('Tageswerte aus dem Konto-Export', r.days['2026-12-05'], { steps: 8400, rhr: 51, activeMin: 30, stress: 28, bodyBattery: 85, sleepMin: 420, sleepScore: 81, vo2max: 52, hrv: 61 });
+  eq('Export: Zeitraum-Filter', Object.keys(r.days), ['2026-12-05']);
+  eq('Export: Aktivität (ms, cm → min, km)', r.activities.map((a) => [a.id, a.type, a.min, a.km, a.avgHr, a.time]), [['garmin:77', 'Radfahren', 45, 18.3, 126, '17:00']]);
+  const csvA = 'Aktivitätstyp,Datum,Favorit,Titel,Distanz,Kalorien,Zeit,Ø Herzfrequenz,Maximale Herzfrequenz\n"Radfahren","2026-12-05 17:00:12","false","Wien Radfahren","18.26","410","00:45:30","128","160"\n"Laufen","2026-11-01 10:00:00","false","x","5.00","300","00:30:00","150","170"';
+  ok('Aktivitäten-CSV wird erkannt', isActivityCsv(csvA));
+  eq('Aktivitäten-CSV lesen', garminActivitiesCsv(csvA, '2026-12-01').activities.map((a) => [a.type, a.min, a.km, a.avgHr, a.kcal, a.name]), [['Radfahren', 46, 18.3, 128, 410, 'Wien Radfahren']]);
+  const dc = dailyCsv('Datum;Ruhepuls;VO2max;Aktive Minuten;Schritte\n05.12.2026;52;51,6;35;8.432');
+  eq('Tageswerte-CSV inkl. VO2max und aktive Minuten', dc.days['2026-12-05'], { rhr: 52, steps: 8432, vo2max: 51.6, activeMin: 35 });
+}
+section('Import: Abgleich & Duplikate');
+{
+  const days = {
+    '2026-12-05': { date: '2026-12-05', rhr: 55, steps: 8000, hrv: 60, src: { steps: 'garmin', hrv: 'garmin' }, ext: [{ id: 'garmin:1' }] },
+  };
+  const res = { src: 'garmin', days: { '2026-12-05': { rhr: 51, steps: 9000, hrv: 60, stress: 30 }, '2026-12-06': { rhr: 50 } }, activities: [{ id: 'garmin:1', date: '2026-12-05' }, { id: 'garmin:2', date: '2026-12-05', min: 40 }] };
+  const p = planImport(days, [{ date: '2026-12-05', kind: 'cardio', cardio: { minutes: 45 } }], res, { update: true });
+  eq('eigener Ruhepuls bleibt, neuer Tag wird gefüllt', [p.per.rhr.manual, p.per.rhr.fill], [1, 1]);
+  eq('importierte Schritte werden aktualisiert', p.per.steps.update, 1);
+  eq('gleicher Wert → keine Änderung', p.per.hrv.same, 1);
+  eq('leeres Feld wird gefüllt', p.per.stress.fill, 1);
+  eq('Änderungen', p.changes.map((c) => `${c.date}:${c.k}=${c.v}`).sort(), ['2026-12-05:steps=9000', '2026-12-05:stress=30', '2026-12-06:rhr=50']);
+  eq('schon importierte Aktivität wird übersprungen', [p.acts.known, p.acts.add.map((a) => a.id)], [1, ['garmin:2']]);
+  eq('mögliches Duplikat zu eigenem Training erkannt', p.acts.maybeDup, 1);
+  const p2 = planImport(days, [], res, { update: false });
+  eq('ohne Aktualisieren bleiben importierte Werte', [p2.per.steps.update, p2.changes.some((c) => c.k === 'steps')], [0, false]);
+  const p3 = planImport(days, [], { ...res, src: 'apple' }, { update: true });
+  eq('Wert aus anderer Quelle wird nicht überschrieben', [p3.per.steps.other, p3.changes.some((c) => c.k === 'steps')], [1, false]);
+  ok('kein Duplikat bei anderem Tag', !possibleDuplicate({ date: '2026-12-07', min: 40 }, [{ date: '2026-12-05', kind: 'cardio', cardio: { minutes: 40 } }]));
 }
 
 // ---------- Ausgabe ----------
