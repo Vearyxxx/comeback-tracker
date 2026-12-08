@@ -30,6 +30,22 @@ export const CATS = {
   stretching: { label: 'Stretching & Mobility', icon: 'stretch', kind: 'cardio', defName: 'Stretching & Mobility' },
 };
 export const CAT_ORDER = ['kraft', 'cardio', 'hiit', 'stretching'];
+export const BUILTIN_CATS = [...CAT_ORDER];
+
+/** Basis-Kategorie (bestimmt Icon, Farbe und Eingabefelder); eigene Kategorien erben von einer eingebauten */
+export const baseOf = (cat) => CATS[cat]?.base || cat;
+
+/** Eigene Kategorien aus S.meta.customCats in CATS / CAT_ORDER übernehmen (nach dem Laden und nach Änderungen) */
+export function applyCustomCats(list = S.meta.customCats || []) {
+  for (const k of Object.keys(CATS)) if (CATS[k].custom) delete CATS[k];
+  CAT_ORDER.length = 0;
+  CAT_ORDER.push(...BUILTIN_CATS);
+  for (const c of list) {
+    const b = CATS[c.base] ? c.base : 'kraft';
+    CATS[c.id] = { label: c.label, icon: CATS[b].icon, kind: CATS[b].kind, defName: c.label, base: b, custom: true };
+    CAT_ORDER.push(c.id);
+  }
+}
 
 export function catOf(x) {
   if (x?.cat && CATS[x.cat]) return x.cat;
@@ -40,7 +56,7 @@ export function catOf(x) {
 
 function iconFor(x) {
   const cat = catOf(x);
-  if (cat === 'cardio' && /lauf|run|jog/i.test(x?.name || '')) return 'run';
+  if (baseOf(cat) === 'cardio' && /lauf|run|jog/i.test(x?.name || '')) return 'run';
   return CATS[cat].icon;
 }
 
@@ -61,7 +77,7 @@ export function actCard(s) {
   if (mins != null) meta.push(`${mins} min`);
   if (s.kind === 'cardio') {
     const c = s.cardio || {};
-    if (cat === 'cardio' && c.mode) meta.push(c.mode === 'intervalle' ? 'Intervalle' : 'locker');
+    if (baseOf(cat) === 'cardio' && c.mode) meta.push(c.mode === 'intervalle' ? 'Intervalle' : 'locker');
     if (c.avgHr != null) meta.push(`Ø ${c.avgHr} bpm`);
     if (c.pain != null) meta.push(`Knie ${c.pain}`);
   } else {
@@ -71,7 +87,7 @@ export function actCard(s) {
     if (pains.length) meta.push(`Knie max ${Math.max(...pains)}`);
   }
   return `<a class="act" href="#/training/${s.id}" aria-label="${esc(s.name)}, ${esc(relDate(s.date))}, ${esc(meta.join(', '))} – bearbeiten">
-    <span class="act-i ${cat}">${svg(iconFor(s))}</span>
+    <span class="act-i ${baseOf(cat)}">${svg(iconFor(s))}</span>
     <span class="act-b">
       <span class="act-t">${esc(s.name)}<span>${esc(relDate(s.date))}</span></span>
       <span class="act-m">${meta.map((m) => `<span>${esc(m)}</span>`).join('')}</span>
@@ -90,16 +106,46 @@ function tplStatus(t, today, ws) {
   };
 }
 
+// ---------- Wochenplan: geplante Wochentage je Training (1 = Mo … 7 = So) ----------
+export const DOW = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'];
+export const isoDow = (date) => new Date(`${date}T12:00`).getDay() || 7;
+export const plannedOn = (t, date) => (t.days || []).includes(isoDow(date));
+
+/** Plan einer Woche: pro Tag geplante Trainings und ob sie erledigt sind */
+export function weekPlan(ws, templates = S.templates, sessions = S.sessions) {
+  return DOW.map((label, i) => {
+    const date = addDays(ws, i);
+    const items = templates.filter((t) => plannedOn(t, date)).map((t) => ({
+      id: t.id, name: t.name, cat: catOf(t), done: sessions.some((s) => s.date === date && s.tplId === t.id),
+    }));
+    return { date, label, items };
+  });
+}
+
+function planStrip(today, ws) {
+  const plan = weekPlan(ws);
+  const all = plan.flatMap((d) => d.items);
+  if (!all.length) return '';
+  const done = all.filter((x) => x.done).length;
+  return `<div class="plan-strip" role="group" aria-label="Trainingsplan dieser Woche">
+    <div class="row between"><b class="small">Plan dieser Woche</b><span class="muted small">${done} von ${all.length} erledigt</span></div>
+    <div class="plan-days">${plan.map((d) => `<div class="pd-day ${d.date === today ? 'today' : ''} ${d.date < today ? 'past' : ''}">
+      <span>${d.label}</span>${d.items.map((x) => `<i class="pd-i ${baseOf(x.cat)} ${x.done ? 'done' : d.date < today ? 'missed' : ''}" title="${esc(x.name)}${x.done ? ' – erledigt' : ''}">${x.done ? '✓' : esc(x.name.slice(0, 1))}</i>`).join('')}
+    </div>`).join('')}</div>
+  </div>`;
+}
+
 function rowHtml(t, today, ws) {
   const st = tplStatus(t, today, ws);
   let status;
   if (st.today) status = `<span class="wk-s ok">${svg('check')}Heute erledigt</span>`;
+  else if (plannedOn(t, today)) status = '<span class="wk-s plan">Heute geplant</span>';
   else if (st.last) status = `<span class="wk-s">Zuletzt: ${esc(relDate(st.last.date))}</span>`;
   else status = '<span class="wk-s">Noch nie gemacht</span>';
   const weekTxt = st.week ? `<span class="wk-w" aria-label="${st.week} mal diese Woche">${st.week}×</span>` : '';
   return `<li class="wk">
     <button class="wk-main" data-start="${esc(t.id)}" aria-label="${esc(t.name)} starten. ${st.today ? 'Heute schon erledigt.' : ''}">
-      <span class="act-i ${catOf(t)}">${svg(iconFor(t))}</span>
+      <span class="act-i ${baseOf(catOf(t))}">${svg(iconFor(t))}</span>
       <span class="wk-b"><span class="wk-n">${esc(t.name)} ${weekTxt}</span>${status}</span>
       <span class="wk-go">${svg('play')}</span>
     </button>
@@ -122,10 +168,11 @@ export function workoutListHtml() {
     <div class="row between"><b>${weekN} von ${goal} Trainings diese Woche</b><span class="muted small">${weekN >= goal ? '🏆 geschafft' : `noch ${goal - weekN}`}</span></div>
     <div class="wk-bar" role="progressbar" aria-valuemin="0" aria-valuemax="${goal}" aria-valuenow="${weekN}"><span style="width:${pct}%"></span></div>
   </div>
+  ${planStrip(today, ws)}
   ${used.map(({ cat, tpls }) => {
     const n = S.sessions.filter((s) => s.date >= ws && s.date <= today && catOf(s) === cat).length;
     return `<details class="wk-cat" open>
-      <summary><span class="wk-ci ${cat}">${svg(CATS[cat].icon)}</span>${esc(CATS[cat].label)}<span class="wk-cn">${n ? `${n}× diese Woche` : ''}</span></summary>
+      <summary><span class="wk-ci ${baseOf(cat)}">${svg(CATS[cat].icon)}</span>${esc(CATS[cat].label)}<span class="wk-cn">${n ? `${n}× diese Woche` : ''}</span></summary>
       <ul class="wk-list">${tpls.map((t) => rowHtml(t, today, ws)).join('')}</ul>
     </details>`;
   }).join('')}

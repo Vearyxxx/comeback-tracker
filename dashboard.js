@@ -18,7 +18,7 @@ import {
   monthPeriods, quarterPeriods, sessMinutes, SCORE_PARTS, MIN_PARTS,
 } from './insights.js';
 import { ring, animateGlance } from './glance.js';
-import { catOf, CATS } from './workouts.js';
+import { catOf, CATS, baseOf } from './workouts.js';
 
 let weeks = 4;
 let cmpN = 7;
@@ -172,7 +172,7 @@ function weekCard(today) {
     const a = ampel(S.days[d]);
     return `<a class="wd ${d === today ? 'today' : ''} ${d > today ? 'future' : ''}" href="#/heute/${d}" aria-label="${esc(fmtDate(d))}: ${sess.length} Einheiten">
       <span class="wd-n">${['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'][i]}</span>
-      <span class="wd-dots">${sess.map((s) => `<i class="cat-${catOf(s)}" title="${esc(s.name)}"></i>`).join('') || '<i class="none"></i>'}</span>
+      <span class="wd-dots">${sess.map((s) => `<i class="cat-${baseOf(catOf(s))}" title="${esc(s.name)}"></i>`).join('') || '<i class="none"></i>'}</span>
       <span class="wd-m">${mins ? `${mins}′` : ''}</span>
       ${a.color ? `<span class="dot ${a.color} ${a.provisional ? 'prov' : ''}"></span>` : '<span class="dot-empty"></span>'}
     </a>`;
@@ -186,7 +186,7 @@ function weekCard(today) {
       <div><b>${cur.minutes != null ? cur.minutes : '–'}</b><span>Minuten${cur.minutesN < cur.trainings ? ` (${cur.minutesN} mit Dauer)` : ''}</span></div>
       <div><b>${dCount === 0 ? '±0' : dCount > 0 ? `+${dCount}` : dCount}</b><span>vs. letzte Woche (${prev.trainings})</span></div>
     </div>
-    <div class="legend small">${Object.entries(CATS).map(([k, c]) => `<span><i class="cat-${k}"></i>${esc(c.label)}</span>`).join('')}<span><span class="dot green"></span>Knie-Ampel</span></div>
+    <div class="legend small">${Object.entries(CATS).filter(([, c]) => !c.custom).map(([k, c]) => `<span><i class="cat-${k}"></i>${esc(c.label)}</span>`).join('')}<span><span class="dot green"></span>Knie-Ampel</span></div>
   </section>`;
 }
 

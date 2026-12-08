@@ -7,6 +7,12 @@ import {
 } from './knee.js';
 import { DISCLAIMER } from './common.js';
 import {
+  setVolume, sessionVolume, sessionSets, exerciseHistory, personalBests, newBests, cardioStats, weekAgg, weekCompare, exerciseIndex,
+} from './trainstats.js';
+import {
+  weekPlan, isoDow, applyCustomCats, CATS, baseOf, catOf,
+} from './workouts.js';
+import {
   formScore, personalBase, periodStats, compareWindow, insights, monthPeriods, quarterPeriods, mean, median, MIN_PARTS,
 } from './insights.js';
 import { parseNutrition } from './nutrition.js';
@@ -199,6 +205,55 @@ eq('gleitender Ø ohne Werte bleibt leer', rolling([null, null], 7), [null, null
 section('Ampel ist keine Freigabe');
 ok('Grün-Text verspricht keine Freigabe', !/frei|steigern$/i.test(ADVICE.green), ADVICE.green);
 ok('Hinweis „keine medizinische Freigabe“ vorhanden', /keine medizinischen? Freigabe/i.test(DISCLAIMER), DISCLAIMER);
+
+// ---------- Training ----------
+section('Trainings-Volumen & Bestleistungen');
+{
+  const ex = (exId, sets) => ({ exId, name: exId, target: { sets: sets.length, min: 8, max: 10 }, sets });
+  const s1 = { id: 1, date: addDays(T, -8), kind: 'strength', duration: 40, exercises: [ex('sq', [{ weight: 20, reps: 10 }, { weight: 20, reps: 8 }]), ex('plank', [{ secs: 30 }])] };
+  const s2 = { id: 2, date: addDays(T, -1), kind: 'strength', duration: 45, exercises: [ex('sq', [{ weight: 22.5, reps: 8 }, { weight: null, reps: 12 }]), ex('plank', [{ secs: 40 }])] };
+  const c1 = { id: 3, date: T, kind: 'cardio', cardio: { minutes: 30, mode: 'intervalle', avgHr: 140, pain: 1 } };
+  const c2 = { id: 4, date: addDays(T, -2), kind: 'cardio', cardio: { minutes: 20, mode: 'locker', avgHr: null, pain: null } };
+  const all = [s1, s2, c1, c2];
+  eq('Satz-Volumen = kg × Wdh.', setVolume({ weight: 20, reps: 10 }), 200);
+  eq('ohne Gewicht kein Volumen (nicht 0)', setVolume({ weight: null, reps: 12 }), null);
+  eq('Einheit-Volumen nur aus vollständigen Sätzen', sessionVolume(s2), 180);
+  eq('Cardio hat kein Kraft-Volumen', sessionVolume(c1), null);
+  eq('Sätze zählen', sessionSets(s1), 3);
+  const h = exerciseHistory('sq', all);
+  eq('Übungshistorie chronologisch', h.map((x) => x.date), [s1.date, s2.date]);
+  const pb = personalBests(h);
+  eq('Bestleistung Gewicht', [pb.maxWeight.v, pb.maxWeight.reps], [22.5, 8]);
+  eq('Bestleistung Wiederholungen', pb.maxReps.v, 12);
+  eq('Bestleistung Volumen', pb.maxVolume.v, 360);
+  const nb = newBests(s2, all);
+  eq('neue Bestleistungen erkannt', nb.map((b) => `${b.name}:${b.what}`), ['sq:Gewicht', 'sq:Wiederholungen', 'plank:Zeit']);
+  eq('erste Einheit ist keine Bestleistung', newBests(s1, [s1]), []);
+  const cs = cardioStats(all, addDays(T, -6), T);
+  eq('Cardio: Minuten und Puls nur aus Angaben', [cs.n, cs.minutes, cs.avgHr], [2, 50, { v: 140, n: 1 }]);
+  eq('Cardio: Intervall/locker', [cs.intervals, cs.easy], [1, 1]);
+  const ws = weekStart(T);
+  const wa = weekAgg(all, ws, T);
+  eq('Woche: Einheiten bis heute', wa.n, all.filter((s) => s.date >= ws).length);
+  const cmp = weekCompare(all, T);
+  ok('Wochenvergleich hat aktuelle und letzte Woche', cmp.cur && cmp.prev);
+  const idx = exerciseIndex([{ name: 'A', exercises: [{ id: 'sq', name: 'Kniebeuge', desc: 'langsam', rest: 90 }] }], all);
+  eq('Übungs-Index vereint Vorlage und Verlauf', idx.map((x) => [x.exId, x.n, !!x.archived]), [['sq', 2, false], ['plank', 2, true]]);
+}
+section('Trainingsplan & Kategorien');
+{
+  const ws = weekStart(T);
+  const tpls = [{ id: 'a', name: 'Kraft A', kind: 'strength', days: [1, 4] }, { id: 'b', name: 'Rad', kind: 'cardio', cat: 'cardio' }];
+  const plan = weekPlan(ws, tpls, [{ date: ws, tplId: 'a', kind: 'strength' }]);
+  eq('Plan: Montag und Donnerstag', plan.map((d) => d.items.length), [1, 0, 0, 1, 0, 0, 0]);
+  eq('Plan: Montag erledigt', plan[0].items[0].done, true);
+  eq('Wochentag Montag = 1', isoDow(ws), 1);
+  applyCustomCats([{ id: 'c-test', label: 'Klettern', base: 'cardio' }]);
+  eq('eigene Kategorie erbt Erfassung', [CATS['c-test'].kind, baseOf('c-test')], ['cardio', 'cardio']);
+  eq('Einheit mit eigener Kategorie', catOf({ cat: 'c-test', kind: 'cardio' }), 'c-test');
+  applyCustomCats([]);
+  eq('gelöschte Kategorie fällt auf Art zurück', catOf({ cat: 'c-test', kind: 'cardio' }), 'cardio');
+}
 
 // ---------- Ausgabe ----------
 const pass = results.filter((r) => r.pass).length;

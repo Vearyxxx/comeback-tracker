@@ -14,6 +14,7 @@ import {
   dayTotals, mealsOf, hasFood, targetsOf, MACROS,
 } from './nutrition.js';
 import { formScore, moodLabel } from './insights.js';
+import { sessionVolume, setVolume } from './trainstats.js';
 
 const rnd = (v) => (v == null ? '?' : Math.round(v));
 
@@ -84,11 +85,12 @@ function avgLine(days) {
 function sessionLines(sessions) {
   const out = [];
   for (const s of sessions) {
+    const vol = sessionVolume(s);
     const head = `${fmtDate(s.date)} ${s.name}${s.duration ? ` (${s.duration} min)` : ''}`;
     if (s.kind === 'cardio') {
       out.push(`${head}: ${cardioSummary(s)}`);
     } else {
-      out.push(`${head}`);
+      out.push(`${head}${vol != null ? ` · Volumen ${fmtNum(vol, 0)} kg` : ''}`);
       for (const e of s.exercises) out.push(`   ${e.name}: ${entrySummary(e)}`);
     }
     if (s.note) out.push(`   Notiz: ${s.note}`);
@@ -462,7 +464,7 @@ export function nutritionSummary(weeks) {
 // =====================================================================
 export async function exportJson(withPhotos = true) {
   const photos = withPhotos
-    ? await Promise.all((await getPhotos()).map(async (p) => ({ id: p.id, date: p.date, added: p.added, dataUrl: await blobToDataUrl(p.blob) })))
+    ? await Promise.all((await getPhotos()).map(async (p) => ({ id: p.id, date: p.date, added: p.added, ...(p.kind ? { kind: p.kind } : {}), dataUrl: await blobToDataUrl(p.blob) })))
     : [];
   const data = {
     app: 'comeback-tracker',
@@ -488,7 +490,7 @@ export async function importJson(text) {
   if (data.app !== 'comeback-tracker') throw new Error('Das ist keine Sicherung dieser App.');
   const photos = [];
   for (const p of data.photos || []) {
-    photos.push({ id: p.id, date: p.date, added: p.added, blob: await dataUrlToBlob(p.dataUrl) });
+    photos.push({ id: p.id, date: p.date, added: p.added, ...(p.kind ? { kind: p.kind } : {}), blob: await dataUrlToBlob(p.dataUrl) });
   }
   const keep = { aiKey: S.meta.aiKey, aiEnabled: S.meta.aiEnabled };
   await replaceAll({ ...data, photos });
@@ -523,7 +525,7 @@ export function csvDays() {
 }
 
 export function csvTraining() {
-  const rows = [['Datum', 'Einheit', 'Übung', 'Satz', 'kg', 'Wdh.', 'Sek.', 'Knie-Schmerz', 'Dauer (min)', 'Art', 'Intervalle', 'Ø Puls', 'Notiz']];
+  const rows = [['Datum', 'Einheit', 'Übung', 'Satz', 'kg', 'Wdh.', 'Sek.', 'Knie-Schmerz', 'Dauer (min)', 'Art', 'Intervalle', 'Ø Puls', 'Notiz', 'Volumen Satz (kg)']];
   for (const s of sessionsDesc().reverse()) {
     if (s.kind === 'cardio') {
       const c = s.cardio || {};
@@ -531,7 +533,7 @@ export function csvTraining() {
       continue;
     }
     for (const e of s.exercises) {
-      e.sets.forEach((x, i) => rows.push([s.date, s.name, e.name, i + 1, x.weight, x.reps, x.secs, x.pain, s.duration, null, null, null, i === 0 ? s.note : null]));
+      e.sets.forEach((x, i) => rows.push([s.date, s.name, e.name, i + 1, x.weight, x.reps, x.secs, x.pain, s.duration, null, null, null, i === 0 ? s.note : null, setVolume(x)]));
     }
   }
   return csv(rows);

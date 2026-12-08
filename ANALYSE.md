@@ -43,7 +43,7 @@ Keine externen Abhängigkeiten, kein Build-Schritt, flache Ordnerstruktur (GitHu
 | 1 | Analyse (dieses Dokument) | ✅ |
 | 2 | Tagesform-Score, Performance Insights, Wochen-/Monats-/Quartalsübersicht, Vergleich 7/30/90 Tage, anpassbare Kacheln, Befinden-Eingabe, Tests | ✅ |
 | 3 | Knie-Rehatagebuch (Beweglichkeit, Belastbarkeit, genauere Lokalisation, Physio-Termine & Rückmeldungen, Verlaufsanalyse) | erledigt (v11): Reha-Tagebuch im Tages-Check, Store `physio` (DB-Version 3, bestehende Daten bleiben), Seite Reha, Ampel klar als automatische Einschätzung gekennzeichnet |
-| 4 | Trainingssystem (eigene Übungen, Beschreibungen, Pausen, Volumen, Bestleistungen, Übungshistorie) | offen |
+| 4 | Trainingssystem (eigene Übungen, Beschreibungen, Pausen, Volumen, Bestleistungen, Übungshistorie) | erledigt (v12): Wochenplan, Übungsbeschreibung/Pause/Bild (GIF), eigene Kategorien, Pausen-Timer, Volumen, Bestleistungen, Übungs-Detail, Statistik mit Wochenvergleich, Cardio und Monatskalender. Grenze: echte Video-Animationen werden nicht unterstützt, GIFs schon. |
 | 5 | Ernährung (Lebensmittel, Favoriten, Ballaststoffe, Trinkmenge, Durchschnitte, Unsicherheit) | offen |
 | 6 | Imports (Apple-Health-Export, Garmin-CSV erweitert, Herkunft manuell/importiert, keine Duplikate) | offen |
 | 7 | Kalender (Monat/Woche, alle Einträge pro Tag) | offen |

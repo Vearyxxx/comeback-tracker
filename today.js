@@ -79,7 +79,7 @@ function rehaDiary(d) {
     </div>
     <label class="lbl">Belastbarkeit <span class="muted">(dein Gefühl${d.loadCap != null ? `: ${CAPACITY[d.loadCap - 1]}` : ''})</span></label>
     <div class="scale cap" id="cap">
-      ${CAPACITY.map((c, i) => `<button class="sc ${i < 2 ? 'r' : i < 3 ? 'y' : 'g'} ${d.loadCap === i + 1 ? 'on' : ''}" data-v="${i + 1}" title="${c}">${i + 1}</button>`).join('')}
+      ${CAPACITY.map((c, i) => `<button class="sc ${i < 2 ? 'r' : i < 3 ? 'y' : 'g'} ${d.loadCap === i + 1 ? 'on' : ''}" data-v="${i + 1}" title="${c}" aria-label="Belastbarkeit ${i + 1}: ${c}">${i + 1}</button>`).join('')}
     </div>
     <div class="grid2">
       ${numField('romFlex', 'Beugung', '°', d.romFlex)}

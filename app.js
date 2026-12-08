@@ -10,6 +10,8 @@ import * as knee from './knee.js';
 import * as week from './week.js';
 import * as more from './more.js';
 import * as nutrition from './nutrition.js';
+import * as tstats from './trainstats.js';
+import { applyCustomCats } from './workouts.js';
 
 // [Muster, Render-Funktion, aktiver Tab, Titel]
 const ROUTES = [
@@ -17,6 +19,8 @@ const ROUTES = [
   [/^training$/, (el) => training.renderList(el), 'training', 'Training'],
   [/^training\/neu\/(.+)$/, (el, m) => training.renderEditor(el, { tplId: decodeURIComponent(m[1]) }), 'training', 'Einheit eintragen'],
   [/^training\/(\d+)$/, (el, m) => training.renderEditor(el, { id: Number(m[1]) }), 'training', 'Einheit bearbeiten'],
+  [/^training\/statistik$/, (el) => tstats.renderStats(el), 'training', 'Trainings-Statistik'],
+  [/^uebung\/(.+)$/, (el, m) => tstats.renderExercise(el, decodeURIComponent(m[1])), 'training', 'Übung'],
   [/^vorlagen$/, (el) => training.renderTemplates(el), 'training', 'Vorlagen'],
   [/^essen(?:\/(\d{4}-\d{2}-\d{2}))?$/, (el, m) => nutrition.render(el, m[1]), 'essen', 'Ernährung'],
   [/^verlauf$/, (el) => dashboard.render(el), 'verlauf', 'Verlauf'],
@@ -59,6 +63,7 @@ function route() {
 async function init() {
   try {
     await loadAll();
+    applyCustomCats();
   } catch (err) {
     $('#view').innerHTML = `<section class="card alert">Die lokale Datenbank konnte nicht geöffnet werden (${err.message}). Im privaten Modus von Safari funktioniert das nicht.</section>`;
     return;
