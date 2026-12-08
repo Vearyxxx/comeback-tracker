@@ -81,6 +81,22 @@ Ohne Schlüssel funktioniert alles andere; die Werte trägst du dann selbst ein.
 Die Werte sind **Schätzungen** – Portionsgrößen und verstecktes Fett (Öl, Soßen) sind auf Fotos schwer zu erkennen.
 Eine kurze Beschreibung („200 g Reis, mit Öl gebraten“) macht die Schätzung deutlich genauer.
 
+Transparenz der Schätzung: Jede geschätzte Mahlzeit zeigt, was gesendet wurde (Foto/Beschreibung), Claudes Sicherheit,
+eine realistische kcal-Spanne (±% laut Claude) und die Aufschlüsselung je Lebensmittel inkl. Ballaststoffen.
+Unter *Bearbeiten* lässt sich die Menge je Lebensmittel ändern – die Werte werden proportional umgerechnet und die Mahlzeit
+als „von dir korrigiert“ markiert.
+
+## Ernährung ohne KI
+
+- **Lebensmittel einzeln erfassen** (Name, Menge, Werte). Mit *merken* landet ein Lebensmittel (Werte je 100 g) in
+  *Meine Lebensmittel* und kann später mit beliebiger Menge wieder eingefügt werden. Eine eingebaute Nährwert-Datenbank
+  gibt es bewusst nicht – Werte kommen nur von dir oder aus der Claude-Schätzung.
+- **Favoriten**: ⭐ an einer Mahlzeit speichert sie; ein Tipp auf den Favoriten trägt sie erneut ein.
+- **Trinken**: +250/+330/+500 ml, optional ein eigenes Ziel (ohne Ziel kein Fortschrittsbalken).
+- **Verlauf** (*Essen → Verlauf, Durchschnitte & alle Mahlzeiten*): Wochen-/Monats-Durchschnitte, Eiweiß- und Trink-Diagramm,
+  unvollständige Tage und alle Mahlzeiten durchsuchbar. Ein Tag gilt als unvollständig, wenn Mahlzeiten ohne Werte dabei sind
+  oder weniger als 2 Hauptmahlzeiten eingetragen sind – das ist nur ein Hinweis zum Nachtragen. Nicht erfasste Tage zählen nie als 0.
+
 ## Backups – bitte ernst nehmen
 
 Die Daten liegen nur im Speicher der App auf dem iPhone. Wenn du die App vom Home-Bildschirm löschst oder iOS den Speicher

@@ -22,6 +22,7 @@ const ROUTES = [
   [/^training\/statistik$/, (el) => tstats.renderStats(el), 'training', 'Trainings-Statistik'],
   [/^uebung\/(.+)$/, (el, m) => tstats.renderExercise(el, decodeURIComponent(m[1])), 'training', 'Übung'],
   [/^vorlagen$/, (el) => training.renderTemplates(el), 'training', 'Vorlagen'],
+  [/^essen\/verlauf$/, (el) => nutrition.renderHistoryPage(el), 'essen', 'Ernährungs-Verlauf'],
   [/^essen(?:\/(\d{4}-\d{2}-\d{2}))?$/, (el, m) => nutrition.render(el, m[1]), 'essen', 'Ernährung'],
   [/^verlauf$/, (el) => dashboard.render(el), 'verlauf', 'Verlauf'],
   [/^knie$/, (el) => knee.render(el), 'reha', 'Reha'],

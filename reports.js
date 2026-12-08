@@ -15,6 +15,7 @@ import {
 } from './nutrition.js';
 import { formScore, moodLabel } from './insights.js';
 import { sessionVolume, setVolume } from './trainstats.js';
+import { incompleteReasons } from './foods.js';
 
 const rnd = (v) => (v == null ? '?' : Math.round(v));
 
@@ -23,7 +24,7 @@ function nutritionText(date) {
   const t = dayTotals(date);
   if (!t.count && !t.fromDay) return null;
   if (!t.has) return `${t.count} Mahlzeiten ohne Werte`;
-  return `E ${rnd(t.protein)} · KH ${rnd(t.carbs)} · F ${rnd(t.fat)} g · ${rnd(t.kcal)} kcal (${t.fromDay ? 'Tageswerte' : `${t.counted}/${t.count} Mahlzeiten`})`;
+  return `E ${rnd(t.protein)} · KH ${rnd(t.carbs)} · F ${rnd(t.fat)} g${t.fiber != null ? ` · Ba ${rnd(t.fiber)} g` : ''} · ${rnd(t.kcal)} kcal (${t.fromDay ? 'Tageswerte' : `${t.counted}/${t.count} Mahlzeiten`})`;
 }
 
 const A = { green: 'G', yellow: 'Y', red: 'R' };
@@ -286,7 +287,7 @@ export function daySummary(date, photoIds = []) {
   const t = dayTotals(date);
   const tg = targetsOf();
   if (t.has) {
-    L.push(`Summe${t.fromDay ? ' (Tageswerte, als Ganzes eingetragen)' : t.counted < t.count ? ` (nur ${t.counted} von ${t.count} Mahlzeiten mit Werten)` : ''}: E ${rnd(t.protein)} · KH ${rnd(t.carbs)} · F ${rnd(t.fat)} g · ${rnd(t.kcal)} kcal`);
+    L.push(`Summe${t.fromDay ? ' (Tageswerte, als Ganzes eingetragen)' : t.counted < t.count ? ` (nur ${t.counted} von ${t.count} Mahlzeiten mit Werten)` : ''}: E ${rnd(t.protein)} · KH ${rnd(t.carbs)} · F ${rnd(t.fat)} g${t.fiber != null ? ` · Ballaststoffe ${rnd(t.fiber)} g` : ''} · ${rnd(t.kcal)} kcal`);
     const goals = MACROS.filter(({ k }) => tg[k].goal != null && t[k] != null).map(({ k, label }) => {
       const v = Math.round(t[k]);
       const { lo, hi } = tg[k];
@@ -302,11 +303,14 @@ export function daySummary(date, photoIds = []) {
     L.push('Mahlzeiten:');
     for (const m of meals) {
       const what = m.desc?.trim() ? m.desc.replace(/\s+/g, ' ') : m.items?.length ? m.items.map((i) => (i.amount ? `${i.name} (${i.amount})` : i.name)).join(', ') : '';
-      const vals = (m.protein != null || m.carbs != null || m.fat != null) ? ` → E ${rnd(m.protein)} · KH ${rnd(m.carbs)} · F ${rnd(m.fat)} g${m.kcal != null ? ` · ${rnd(m.kcal)} kcal` : ''}` : '';
+      const vals = (m.protein != null || m.carbs != null || m.fat != null) ? ` → E ${rnd(m.protein)} · KH ${rnd(m.carbs)} · F ${rnd(m.fat)} g${m.fiber != null ? ` · Ba ${rnd(m.fiber)} g` : ''}${m.kcal != null ? ` · ${rnd(m.kcal)} kcal` : ''}${m.source === 'ki' && m.confidence ? ` (Schätzung, Sicherheit ${m.confidence}${m.rangePct != null ? `, ±${m.rangePct} %` : ''})` : ''}` : '';
       const ph = photoIds.indexOf(m.id);
       L.push(`- ${m.time ? `${m.time} ` : ''}${m.type || 'Mahlzeit'}${what ? `: ${what}` : ''}${vals}${ph >= 0 ? ` [Foto ${ph + 1}]` : m.photoId != null ? ' (Foto nicht angehängt)' : ''}`);
     }
   } else if (!t.has) L.push('nicht erfasst');
+  if (d.water != null) L.push(`Getrunken: ${fmtNum(d.water / 1000, 2)} l`);
+  const inc = incompleteReasons(S.meals.filter((m) => m.date === date));
+  if (inc.length && (meals.length || t.fromDay)) L.push(`Hinweis: Ernährungstag unvollständig (${inc.join(', ')}) – Summen sind zu niedrig.`);
   L.push('');
 
   if (d.note) { L.push('NOTIZ'); L.push(d.note); L.push(''); }
@@ -413,7 +417,7 @@ export function nutritionSummary(weeks) {
   const P = periodData(weeks * 7);
   const L = [];
   const r = (v) => (v == null ? '?' : Math.round(v));
-  L.push(`Hier ist mein Ernährungs-Tagebuch der letzten ${weeks === 1 ? 'Woche' : `${weeks} Wochen`} (${P.from} bis ${P.to}). Die Nährwerte sind Schätzungen aus Fotos/Beschreibungen. Bitte bewerte meine Ernährung (Eiweiß, Kalorien, Verteilung über den Tag, Lebensmittelauswahl) für Kraft-/Reha-Training und Fußball-Comeback und gib mir konkrete, einfache Verbesserungen für die nächsten 2 Wochen.`);
+  L.push(`Hier ist mein Ernährungs-Tagebuch der letzten ${weeks === 1 ? 'Woche' : `${weeks} Wochen`} (${P.from} bis ${P.to}). Die Nährwerte sind Schätzungen aus Fotos/Beschreibungen. Bitte bewerte meine Ernährung (Eiweiß, Kalorien, Verteilung über den Tag, Lebensmittelauswahl) für Kraft-/Reha-Training und Fußball-Comeback und gib mir konkrete, einfache Verbesserungen für die nächsten 2 Wochen. Fokus: ausreichende Versorgung und Regeneration – kein Kalorien- oder Gewichtsdruck. Unvollständige Tage bitte nicht als „zu wenig gegessen“ werten.`);
   L.push('');
   const lastW = Object.values(S.weeks).sort((a, b) => (a.week < b.week ? 1 : -1))[0];
   const ctx = [];
@@ -429,14 +433,14 @@ export function nutritionSummary(weeks) {
     L.push('Im Zeitraum sind keine Mahlzeiten erfasst.');
     return L.join('\n');
   }
-  L.push('LEGENDE: E = Eiweiß, KH = Kohlenhydrate, F = Fett (g). Fehlende Mahlzeiten = nicht erfasst, nicht „nichts gegessen“.');
+  L.push('LEGENDE: E = Eiweiß, KH = Kohlenhydrate, F = Fett, Ba = Ballaststoffe (g). UNVOLLSTÄNDIG = an diesem Tag fehlen vermutlich Mahlzeiten oder Werte – Summen sind dann zu niedrig. Fehlende Mahlzeiten = nicht erfasst, nicht „nichts gegessen“.');
   L.push('');
   const totals = [];
   for (const d of mealDays) {
     const tot = dayTotals(d);
     if (tot.has) totals.push(tot);
     const note = tot.fromDay ? ' (Tageswerte, als Ganzes eingetragen)' : tot.counted < tot.count ? ` (nur ${tot.counted} von ${tot.count} Mahlzeiten mit Werten)` : '';
-    L.push(`${fmtDate(d)} (${d})${tot.has ? ` – Summe: E ${r(tot.protein)} · KH ${r(tot.carbs)} · F ${r(tot.fat)} g · ${r(tot.kcal)} kcal${note}` : ''}`);
+    L.push(`${fmtDate(d)} (${d})${tot.has ? ` – Summe: E ${r(tot.protein)} · KH ${r(tot.carbs)} · F ${r(tot.fat)} g${tot.fiber != null ? ` · Ba ${r(tot.fiber)} g` : ''} · ${r(tot.kcal)} kcal${note}` : ''}${S.days[d]?.water != null ? ` · getrunken ${fmtNum(S.days[d].water / 1000, 1)} l` : ''}${incompleteReasons(S.meals.filter((m) => m.date === d)).length ? ' · UNVOLLSTÄNDIG' : ''}`);
     for (const m of mealsOf(d)) {
       const what = m.desc?.trim() ? m.desc.replace(/\s+/g, ' ') : '';
       const items = m.items?.length ? m.items.map((i) => (i.amount ? `${i.name} (${i.amount})` : i.name)).join(', ') : '';
@@ -451,11 +455,13 @@ export function nutritionSummary(weeks) {
   if (totals.length) {
     // nur Tage mitzählen, an denen der jeweilige Wert erfasst ist (leere Felder zählen nicht als 0)
     const av = (k) => { const v = totals.map((x) => x[k]).filter((x) => x != null); return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null; };
-    let line = `DURCHSCHNITT (${totals.length} ${totals.length === 1 ? 'Tag' : 'Tage'} mit Werten): E ${r(av('protein'))} · KH ${r(av('carbs'))} · F ${r(av('fat'))} g · ${r(av('kcal'))} kcal`;
+    let line = `DURCHSCHNITT (${totals.length} ${totals.length === 1 ? 'Tag' : 'Tage'} mit Werten): E ${r(av('protein'))} · KH ${r(av('carbs'))} · F ${r(av('fat'))} g${av('fiber') != null ? ` · Ba ${r(av('fiber'))} g` : ''} · ${r(av('kcal'))} kcal`;
     if (lastW?.weight && av('protein') != null) line += ` · Eiweiß ${fmtNum(av('protein') / lastW.weight, 1)} g/kg`;
     L.push(line);
   }
-  L.push(`Erfasst an ${mealDays.length} von ${P.dates.length} Tagen.`);
+  L.push(`Erfasst an ${mealDays.length} von ${P.dates.length} Tagen, davon ${mealDays.filter((d) => incompleteReasons(S.meals.filter((m) => m.date === d)).length).length} unvollständig (Mahlzeiten ohne Werte oder < 2 Hauptmahlzeiten).`);
+  const w = P.dates.map((d) => S.days[d]?.water).filter((x) => x != null);
+  if (w.length) L.push(`Getrunken: Ø ${fmtNum(avg(w) / 1000, 1)} l an ${w.length} Tagen mit Eintrag.`);
   return L.join('\n');
 }
 
@@ -512,14 +518,14 @@ function csv(rows) {
 
 export function csvDays() {
   const rows = [['Datum', 'Ampel', 'vorläufig', 'Knie-Schmerz', 'Ort', 'Schwellung', 'Hinken', 'Warnzeichen', 'Morgen-Check (Folgetag)', 'Aktivitäten', 'Ruhepuls', 'HRV', 'Sleep Score', 'Schlaf (min)', 'Stress', 'Body Battery', 'Schritte', 'Befinden (1–5)', 'Tagesform (0–100)', 'Notiz',
-    'Schmerz bei', 'Beweglichkeit', 'Belastbarkeit (1–5)', 'Beugung (°)', 'Streckdefizit (°)', 'Knieumfang (cm)', 'Beschwerden']];
+    'Schmerz bei', 'Beweglichkeit', 'Belastbarkeit (1–5)', 'Beugung (°)', 'Streckdefizit (°)', 'Knieumfang (cm)', 'Beschwerden', 'Getrunken (ml)']];
   for (const d of Object.values(S.days).sort((a, b) => (a.date < b.date ? -1 : 1))) {
     const a = ampel(d);
     const yn = (v) => (v === true ? 'ja' : v === false ? 'nein' : null);
     rows.push([d.date, a.color ? AMPEL_LABEL[a.color] : null, a.color ? (a.provisional ? 'ja' : 'nein') : null, d.pain, locText(d) || null,
       yn(d.swelling), yn(d.limp), alarmsOf(d).map((x) => x.label).join(', ') || null, d.morning ? morningLabel(d.morning) : null,
       (d.activities || []).join(', ') || null, d.rhr, d.hrv, d.sleepScore, d.sleepMin, d.stress, d.bodyBattery, d.steps, d.mood, formScore(S.days, d.date).score, d.note,
-      (d.painWhen || []).join(', ') || null, d.mobility ? mobilityLabel(d.mobility) : null, d.loadCap, d.romFlex, d.romExt, d.girth, d.kneeNote]);
+      (d.painWhen || []).join(', ') || null, d.mobility ? mobilityLabel(d.mobility) : null, d.loadCap, d.romFlex, d.romExt, d.girth, d.kneeNote, d.water]);
   }
   return csv(rows);
 }
@@ -549,11 +555,11 @@ export function csvPhysio() {
 }
 
 export function csvNutrition() {
-  const rows = [['Datum', 'Uhrzeit', 'Mahlzeit', 'Beschreibung', 'Lebensmittel (Schätzung)', 'Eiweiß (g)', 'Kohlenhydrate (g)', 'Fett (g)', 'kcal', 'Quelle', 'Sicherheit']];
-  const src = { ki: 'Claude', 'ki-korrigiert': 'Claude, korrigiert', manuell: 'manuell' };
+  const rows = [['Datum', 'Uhrzeit', 'Mahlzeit', 'Beschreibung', 'Lebensmittel (Schätzung)', 'Eiweiß (g)', 'Kohlenhydrate (g)', 'Fett (g)', 'kcal', 'Quelle', 'Sicherheit', 'Ballaststoffe (g)', 'Unsicherheit kcal (±%)']];
+  const src = { ki: 'Claude', 'ki-korrigiert': 'Claude, korrigiert', manuell: 'manuell', favorit: 'Favorit', claude: 'Claude (Tageswerte)' };
   for (const m of [...S.meals].sort((a, b) => (`${a.date}${a.time || ''}` < `${b.date}${b.time || ''}` ? -1 : 1))) {
     rows.push([m.date, m.time || null, m.type, m.desc || null, (m.items || []).map((i) => `${i.name} (${i.amount})`).join(', ') || null,
-      m.protein, m.carbs, m.fat, m.kcal, src[m.source] || null, m.confidence || null]);
+      m.protein, m.carbs, m.fat, m.kcal, src[m.source] || null, m.confidence || null, m.fiber, m.rangePct]);
   }
   return csv(rows);
 }

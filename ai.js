@@ -11,22 +11,26 @@ const NUM = { type: 'number' };
 const SCHEMA = {
   type: 'object',
   additionalProperties: false,
-  required: ['items', 'protein_g', 'carbs_g', 'fat_g', 'kcal', 'confidence', 'note'],
+  required: ['items', 'protein_g', 'carbs_g', 'fat_g', 'fiber_g', 'kcal', 'confidence', 'range_pct', 'note'],
   properties: {
     items: {
       type: 'array',
       items: {
         type: 'object',
         additionalProperties: false,
-        required: ['name', 'amount', 'protein_g', 'carbs_g', 'fat_g', 'kcal'],
-        properties: { name: { type: 'string' }, amount: { type: 'string' }, protein_g: NUM, carbs_g: NUM, fat_g: NUM, kcal: NUM },
+        required: ['name', 'amount', 'grams', 'protein_g', 'carbs_g', 'fat_g', 'fiber_g', 'kcal'],
+        properties: {
+          name: { type: 'string' }, amount: { type: 'string' }, grams: NUM, protein_g: NUM, carbs_g: NUM, fat_g: NUM, fiber_g: NUM, kcal: NUM,
+        },
       },
     },
     protein_g: NUM,
     carbs_g: NUM,
     fat_g: NUM,
+    fiber_g: NUM,
     kcal: NUM,
     confidence: { type: 'string', enum: ['niedrig', 'mittel', 'hoch'] },
+    range_pct: { type: 'integer' },
     note: { type: 'string' },
   },
 };
@@ -35,8 +39,9 @@ const SYSTEM = `Du schätzt die Nährwerte einer Mahlzeit für ein Ernährungsta
 Vorgehen:
 1. Erkenne die einzelnen Lebensmittel auf dem Foto (bzw. aus der Beschreibung).
 2. Schätze die Portionsgröße in Gramm oder Stück. Nutze Teller (ca. 26 cm), Besteck, Hände oder Verpackungen als Größenvergleich.
-3. Berechne pro Lebensmittel Eiweiß, Kohlenhydrate und Fett in Gramm sowie kcal mit üblichen Nährwerttabellen. Denk an verstecktes Fett (Öl, Butter, Soßen, Käse).
-4. Die Summen müssen der Summe der Einzelposten entsprechen.
+3. Berechne pro Lebensmittel Eiweiß, Kohlenhydrate, Fett und Ballaststoffe in Gramm sowie kcal mit üblichen Nährwerttabellen. Denk an verstecktes Fett (Öl, Butter, Soßen, Käse).
+4. Die Summen müssen der Summe der Einzelposten entsprechen. "grams" = geschätzte Menge in Gramm (bei Getränken ml)
+5. "range_pct": wie weit die Gesamt-kcal realistisch danebenliegen können, in Prozent (z. B. 15 bei klar erkennbaren, abgewogenen Portionen, 40 bei unklaren Soßen oder verdeckten Zutaten).
 Angaben in der Beschreibung des Nutzers (Mengen, Zutaten, Zubereitung) haben Vorrang vor deiner Bildschätzung.
 Ist kein Essen erkennbar, gib eine leere Liste, alle Werte 0, Sicherheit "niedrig" und erkläre es in "note".
 "note": ein kurzer deutscher Satz zu den größten Unsicherheiten (z. B. Portionsgröße, Soße). Keine Ernährungsratschläge.
@@ -45,7 +50,7 @@ Alle Texte auf Deutsch.`;
 /**
  * @param {{blob?: Blob, desc?: string, type?: string}} meal
  * @param {string} apiKey
- * @returns {Promise<{items:any[], protein:number, carbs:number, fat:number, kcal:number, confidence:string, note:string, model:string}>}
+ * @returns {Promise<{items:any[], protein:number, carbs:number, fat:number, fiber:number, kcal:number, confidence:string, rangePct:number|null, note:string, model:string}>}
  */
 export async function estimateMeal(meal, apiKey) {
   if (!apiKey) throw new Error('Kein API-Schlüssel hinterlegt.');
@@ -106,7 +111,7 @@ export async function estimateMeal(meal, apiKey) {
 
   // Summen aus den Einzelposten bilden, damit alles zusammenpasst
   const items = (out.items || []).map((i) => ({
-    name: i.name, amount: i.amount, protein: round(i.protein_g), carbs: round(i.carbs_g), fat: round(i.fat_g), kcal: round(i.kcal),
+    name: i.name, amount: i.amount, grams: round(i.grams) || null, protein: round(i.protein_g), carbs: round(i.carbs_g), fat: round(i.fat_g), fiber: round(i.fiber_g), kcal: round(i.kcal),
   }));
   const sum = (k, fallback) => (items.length ? items.reduce((n, i) => n + i[k], 0) : round(fallback));
   return {
@@ -114,8 +119,10 @@ export async function estimateMeal(meal, apiKey) {
     protein: sum('protein', out.protein_g),
     carbs: sum('carbs', out.carbs_g),
     fat: sum('fat', out.fat_g),
+    fiber: sum('fiber', out.fiber_g),
     kcal: sum('kcal', out.kcal),
     confidence: out.confidence,
+    rangePct: Number.isFinite(out.range_pct) ? Math.min(100, Math.max(0, out.range_pct)) : null,
     note: out.note,
     model: data.model || AI_MODEL,
   };

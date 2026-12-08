@@ -16,6 +16,9 @@ import {
   formScore, personalBase, periodStats, compareWindow, insights, monthPeriods, quarterPeriods, mean, median, MIN_PARTS,
 } from './insights.js';
 import { parseNutrition } from './nutrition.js';
+import {
+  parseGrams, scaleItem, fromPer100, sumItems, kcalFrom, kcalRange, incompleteReasons, avgTotals, nutritionPeriods,
+} from './foods.js';
 import { addDays, dateRange, weekStart } from './utils.js';
 
 const results = [];
@@ -151,6 +154,32 @@ eq('Bereich → Mitte', parseNutrition('Gesamt: Eiweiß 80–90 g, Fett 70 g').p
 eq('ohne Summe: Einträge addiert', parseNutrition('E 20 g / KH 50 g\nE 30 g / KH 70 g'), { protein: 50, carbs: 120, mode: 'sum', n: 2 });
 eq('Prozentangaben werden ignoriert', parseNutrition('Protein 95g, 30 % aus Fett').fat, undefined);
 eq('kein Text → nichts erkannt', parseNutrition('').mode, 'none');
+eq('Ballaststoffe in der Tagessumme', parseNutrition('Tagessumme:\n- Eiweiß: 90 g\n- Ballaststoffe: 28 g\n- Fett: 70 g').fiber, 28);
+
+section('Ernährung: Lebensmittel & Auswertung');
+eq('Menge „150 g“', parseGrams('150 g'), 150);
+eq('Menge „0,3 l“ → 300', parseGrams('0,3 l'), 300);
+eq('Menge ohne Einheit → leer', parseGrams('1 Stück'), null);
+eq('Menge umrechnen (proportional)', (({ grams, protein, kcal }) => ({ grams, protein, kcal }))(scaleItem({ name: 'Reis', grams: 100, protein: 2.5, kcal: 130 }, 250)), { grams: 250, protein: 6.3, kcal: 325 });
+eq('leere Werte bleiben leer beim Umrechnen', scaleItem({ grams: 100, protein: 10 }, 50).fat, undefined);
+eq('pro 100 g → Menge', fromPer100({ protein: 20, kcal: 150 }, 200), { protein: 40, kcal: 300 });
+eq('Summe der Posten, fehlende bleiben leer', sumItems([{ protein: 10, fiber: 2 }, { protein: 5.5 }]), { protein: 15.5, carbs: null, fat: null, fiber: 2, kcal: null });
+eq('kcal aus Makros 4/4/9', kcalFrom({ protein: 10, carbs: 20, fat: 10 }), 210);
+eq('kcal ohne Makros → leer', kcalFrom({}), null);
+eq('Unsicherheits-Spanne', kcalRange({ kcal: 600, rangePct: 25 }), { lo: 450, hi: 750, pct: 25 });
+eq('keine Spanne ohne Angabe', kcalRange({ kcal: 600 }), null);
+eq('Tageswerte gelten als vollständig', incompleteReasons([{ kind: 'day', protein: 100 }]), []);
+eq('nichts eingetragen', incompleteReasons([]), ['nichts eingetragen']);
+eq('Mahlzeit ohne Werte + nur 1 Hauptmahlzeit', incompleteReasons([{ type: 'Frühstück' }, { type: 'Snack', protein: 10 }]), ['1 Mahlzeit ohne Werte', 'nur 1 von 3 Hauptmahlzeiten']);
+eq('zwei Hauptmahlzeiten mit Werten = vollständig', incompleteReasons([{ type: 'Frühstück', kcal: 400 }, { type: 'Abendessen', protein: 30 }]), []);
+{
+  const a = avgTotals([{ protein: 100, fiber: null }, { protein: 80, fiber: 30 }, { protein: null }]);
+  eq('Durchschnitt ignoriert leere Tage', [a.protein.v, a.protein.n, a.fiber.v, a.fiber.n, a.kcal.v], [90, 2, 30, 1, null]);
+  const w = nutritionPeriods('week', 3, '2026-12-09');
+  eq('Wochen-Zeiträume', w.map((p) => [p.from, p.to]), [['2026-12-07', '2026-12-09'], ['2026-11-30', '2026-12-06'], ['2026-11-23', '2026-11-29']]);
+  const mo = nutritionPeriods('month', 2, '2026-01-15');
+  eq('Monats-Zeiträume über Jahreswechsel', mo.map((p) => [p.from, p.to]), [['2026-01-01', '2026-01-15'], ['2025-12-01', '2025-12-31']]);
+}
 
 // ---------- Reha / Knie ----------
 section('Reha-Auswertung');

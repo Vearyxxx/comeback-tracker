@@ -707,3 +707,31 @@ p .legend { display: inline; }
 p .legend i { margin: 0 3px 0 8px; vertical-align: middle; }
 .rest-bar .btn { grid-row: 1; min-height: 38px; }
 .rest-p { grid-row: 2; }
+
+/* ---------- Phase 5: Ernährung ---------- */
+.pill.b, .mac.b { color: var(--green); }
+.fiber-line { margin-top: 6px; }
+.hint-line { margin-top: 6px; padding: 6px 10px; border-radius: 10px; background: var(--fill); color: var(--muted); }
+.conf { margin-top: 4px; color: var(--muted); }
+.conf.niedrig b { color: var(--red); }
+.conf.mittel b { color: var(--yellow); }
+.conf.hoch b { color: var(--green); }
+.item-row { padding: 8px 0; border-bottom: 1px solid var(--line); }
+.item-row:last-child { border-bottom: 0; }
+.item-row .row { display: flex; gap: 6px; align-items: center; }
+.item-row .row input:first-child { flex: 1; min-width: 0; }
+.item-row .row .g { width: 70px; flex: none; text-align: right; }
+.item-row .x { flex: none; min-width: 36px; min-height: 36px; border-radius: 10px; background: var(--fill); color: var(--muted); font-size: 18px; }
+.item-vals { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 4px; margin-top: 6px; align-items: end; }
+.item-vals label { font-size: 11px; color: var(--muted); display: flex; flex-direction: column; gap: 2px; }
+.item-vals input { padding: 6px; min-height: 34px; font-size: 14px; text-align: right; }
+.item-vals .link { grid-column: 1 / -1; justify-self: end; }
+.e-items { margin-top: 8px; }
+.e-sum, #bSum { font-variant-numeric: tabular-nums; }
+.water .wk-bar span { background: linear-gradient(90deg, #2ee6d6, #3aa8ff); }
+.hist-day { padding: 8px 0; border-bottom: 1px solid var(--line); }
+.hist-day:last-child { border-bottom: 0; }
+.hist-meal { margin-top: 2px; padding-left: 8px; }
+#favs small { margin-left: 4px; }
+table.simple thead th { color: var(--muted); font-weight: 600; font-size: 12px; }
+@media (max-width: 380px) { .item-vals input { font-size: 13px; padding: 5px 3px; } }
