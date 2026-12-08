@@ -383,6 +383,18 @@ async function draw() {
       <summary><b>Automatische Schätzung (Claude)</b> ${aiReady() ? '<span class="ok-badge">aktiv</span>' : '<span class="muted small">nicht aktiv</span>'}</summary>
       <p class="small">Die Schätzung nutzt die Claude API mit deinem eigenen API-Schlüssel. Pro Mahlzeit werden <b>nur das Foto und die Beschreibung</b> an Anthropic gesendet – keine Knie-, Trainings- oder Garmin-Daten. Kosten: ca. 1–3 Cent pro Foto, abgerechnet über dein API-Konto.</p>
       <p class="small muted">Schlüssel erstellen: console.anthropic.com → API Keys (eigenes Konto, Guthaben aufladen). Der Schlüssel bleibt nur auf diesem Gerät und wird nicht ins Backup geschrieben.</p>
+      <details class="keysafe">
+        <summary class="small"><b>Wie sicher ist der Schlüssel hier?</b></summary>
+        <p class="small">Ehrlich: <b>nicht vollständig geschützt.</b> Er liegt unverschlüsselt im Speicher dieses Browsers. Wer das entsperrte Gerät in der Hand hat, Zugriff auf die Entwicklerwerkzeuge bekommt oder fremden Code in diese Seite einschleust, könnte ihn auslesen und auf deine Kosten nutzen. Gesundheitsdaten sind dadurch nicht gefährdet – der Schlüssel öffnet nur dein API-Konto.</p>
+        <p class="small"><b>So begrenzt du das Risiko:</b></p>
+        <ul class="plain small">
+          <li>• In der Console ein <b>monatliches Ausgabenlimit</b> setzen (z. B. 5 €) und nur wenig Guthaben aufladen.</li>
+          <li>• Einen <b>eigenen Schlüssel nur für diese App</b> anlegen (eigener Workspace), nicht den Hauptschlüssel.</li>
+          <li>• Bei Verdacht den Schlüssel in der Console <b>sofort löschen</b> und einen neuen anlegen.</li>
+          <li>• Gerät mit Code/Face ID sperren; den Schlüssel hier entfernen, wenn du die Schätzung nicht brauchst.</li>
+        </ul>
+        <p class="small muted"><b>Sicherere Alternative (nicht eingebaut):</b> ein kleiner eigener Server als Vermittler (z. B. Cloudflare Worker), der den Schlüssel geheim hält. Die App schickt Foto und Beschreibung dann an diesen Server statt direkt an Anthropic. Nachteil: Er muss eingerichtet, abgesichert (eigenes Zugangstoken) und betrieben werden, und die Essensdaten laufen über ihn. Details im README.</p>
+      </details>
       <label class="lbl" for="aikey">API-Schlüssel</label>
       <input id="aikey" type="password" autocomplete="off" placeholder="${S.meta.aiKey ? '•••••••• gespeichert' : 'sk-ant-…'}">
       <label class="check"><input type="checkbox" id="aion" ${S.meta.aiEnabled !== false ? 'checked' : ''}> Nach dem Speichern automatisch schätzen</label>
@@ -676,8 +688,9 @@ function bind() {
         toast('Gespeichert');
         draw();
       } else if (act === 'del') {
-        if (!await ask({ title: 'Mahlzeit löschen?', text: 'Die Mahlzeit wird samt Foto gelöscht.', ok: 'Löschen', danger: true })) return;
+        if (!await ask({ title: 'Mahlzeit löschen?', text: 'Die Mahlzeit kommt samt Foto in den Papierkorb und lässt sich 30 Tage lang zurückholen.', ok: 'Löschen', danger: true })) return;
         await deleteMeal(m);
+        toast('In den Papierkorb verschoben');
         draw();
       } else if (act === 'zoom') {
         const ov = document.createElement('div');
@@ -779,9 +792,9 @@ function bind() {
   });
   $('#dsave', root).addEventListener('click', () => saveDay(fromFields(), $('#cpaste', root).value.trim() ? 'claude' : 'manuell'));
   $('#ddel', root)?.addEventListener('click', async () => {
-    if (!await ask({ title: 'Tageswerte löschen?', text: 'Danach zählt wieder die Summe der Mahlzeiten.', ok: 'Löschen', danger: true })) return;
+    if (!await ask({ title: 'Tageswerte löschen?', text: 'Danach zählt wieder die Summe der Mahlzeiten. Die Werte kommen in den Papierkorb (30 Tage).', ok: 'Löschen', danger: true })) return;
     await deleteMeal(dayEntry(date));
-    toast('Tageswerte gelöscht');
+    toast('Tageswerte in den Papierkorb verschoben');
     draw();
   });
 }

@@ -343,9 +343,9 @@ function bindEditor() {
 
   $('#save', root).addEventListener('click', save);
   $('#del', root)?.addEventListener('click', async () => {
-    if (!await ask({ title: 'Einheit löschen?', text: 'Diese Trainingseinheit wird endgültig gelöscht.', ok: 'Löschen', danger: true })) return;
+    if (!await ask({ title: 'Einheit löschen?', text: 'Die Einheit kommt in den Papierkorb und lässt sich 30 Tage lang zurückholen (Mehr → Papierkorb).', ok: 'Löschen', danger: true })) return;
     await deleteSession(draft.id);
-    toast('Einheit gelöscht');
+    toast('Einheit in den Papierkorb verschoben');
     location.hash = '#/training';
   });
 }

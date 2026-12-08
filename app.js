@@ -33,6 +33,7 @@ const ROUTES = [
   [/^woche$/, (el) => week.render(el), 'mehr', 'Wochen-Check'],
   [/^mehr$/, (el) => more.render(el), 'mehr', 'Berichte & Daten'],
   [/^import$/, (el) => healthimport.render(el), 'mehr', 'Daten importieren'],
+  [/^papierkorb$/, (el) => more.renderTrash(el), 'mehr', 'Papierkorb'],
 ];
 
 let lastPath = null;

@@ -1,10 +1,11 @@
 // Physio-Bericht, „Für Claude zusammenfassen“, Export/Import (JSON, CSV) und Garmin-CSV-Import.
 // Leere Felder bleiben leer und fließen nicht in Durchschnitte ein.
 
-import { S, getPhotos, replaceAll, saveDay, setMeta } from './store.js';
+import { S, saveDay, setMeta } from './store.js';
 import {
-  isoDate, addDays, dateRange, fmtDate, fmtNum, fmtMin, avg, blobToDataUrl, dataUrlToBlob, weekStart,
+  isoDate, addDays, dateRange, fmtDate, fmtNum, fmtMin, avg, weekStart,
 } from './utils.js';
+import { exportBackup, readBackup, restoreBackup } from './backup.js';
 import {
   ampel, alarmsOf, morningLabel, BASELINE, AMPEL_LABEL, loadHints, LOCATIONS, mobilityLabel, CAPACITY,
 } from './logic.js';
@@ -476,40 +477,18 @@ export function nutritionSummary(weeks) {
 // =====================================================================
 // JSON-Backup
 // =====================================================================
+// Umgesetzt in backup.js (Prüfsumme, Prüfung, Verschlüsselung, Wiederherstellung in einem Schritt).
+// Diese beiden Funktionen bleiben als einfache Schnittstelle erhalten.
 export async function exportJson(withPhotos = true) {
-  const photos = withPhotos
-    ? await Promise.all((await getPhotos()).map(async (p) => ({ id: p.id, date: p.date, added: p.added, ...(p.kind ? { kind: p.kind } : {}), dataUrl: await blobToDataUrl(p.blob) })))
-    : [];
-  const data = {
-    app: 'comeback-tracker',
-    version: 1,
-    exportedAt: new Date().toISOString(),
-    days: Object.values(S.days),
-    sessions: S.sessions,
-    templates: S.templates,
-    weeks: Object.values(S.weeks),
-    progressions: S.progressions,
-    meals: S.meals,
-    physio: S.physio,
-    // API-Schlüssel kommt nie ins Backup
-    meta: Object.fromEntries(Object.entries(S.meta).filter(([k]) => !['lastBackup', 'aiKey'].includes(k))),
-    photos,
-  };
-  await setMeta('lastBackup', isoDate());
-  return JSON.stringify(data, null, 1);
+  return (await exportBackup({ withPhotos })).text;
 }
 
+/** Unverschlüsselte Sicherung prüfen und wiederherstellen; bei Fehlern bleibt alles unverändert. */
 export async function importJson(text) {
-  const data = JSON.parse(text);
-  if (data.app !== 'comeback-tracker') throw new Error('Das ist keine Sicherung dieser App.');
-  const photos = [];
-  for (const p of data.photos || []) {
-    photos.push({ id: p.id, date: p.date, added: p.added, ...(p.kind ? { kind: p.kind } : {}), blob: await dataUrlToBlob(p.dataUrl) });
-  }
-  const keep = { aiKey: S.meta.aiKey, aiEnabled: S.meta.aiEnabled };
-  await replaceAll({ ...data, photos });
-  for (const [k, v] of Object.entries(keep)) if (v != null) await setMeta(k, v);
-  if (data.exportedAt) await setMeta('lastBackup', isoDate(new Date(data.exportedAt)));
+  const res = await readBackup(text, async () => null);
+  if (!res) throw new Error('Diese Sicherung ist verschlüsselt – bitte über „Backup wiederherstellen“ mit Passwort einlesen.');
+  if (res.report.errors.length) throw new Error(res.report.errors.join(' '));
+  await restoreBackup(res.data);
 }
 
 // =====================================================================

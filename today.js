@@ -7,6 +7,7 @@ import {
   PAIN_WHEN, MOBILITY, CAPACITY,
 } from './logic.js';
 import { ampelCard, alertBox, hintBox } from './common.js';
+import { backupDue, backupNote, hasUserData } from './backup.js';
 import { glanceHtml, animateGlance, openTileEditor } from './glance.js';
 import { openTrainingSheet } from './workouts.js';
 import { shareCardHtml, bindShare } from './share.js';
@@ -226,6 +227,10 @@ function drawStatus() {
 
   if (date === isoDate() && !S.weeks[weekStart(date)]) {
     parts.push('<a class="card linkcard" href="#/woche">⚖️ Wochen-Check: Gewicht dieser Woche noch nicht eingetragen ›</a>');
+  }
+  if (date === isoDate()) {
+    const due = backupDue({ lastBackup: S.meta.lastBackup, every: S.meta.backupEvery ?? 14, hasData: hasUserData() });
+    if (due) parts.push(backupNote(due));
   }
   $('#status', root).innerHTML = parts.join('');
 }

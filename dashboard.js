@@ -12,6 +12,7 @@ import { lineChart, barChart } from './charts.js';
 import { allSuggestions } from './progress.js';
 import { currentPhase, phaseReady } from './phases.js';
 import { alertBox, hintBox } from './common.js';
+import { backupDue, backupNote, hasUserData } from './backup.js';
 import { dayTotals } from './nutrition.js';
 import {
   formScore, scoreBand, insights, anomalies, dataCoverage, compareWindow, periodStats,
@@ -40,10 +41,8 @@ export function render(root) {
   if (hints.length) notes.push(hintBox('Heute leichter trainieren', hints));
   const sugg = allSuggestions(today);
   if (sugg.length) notes.push(`<a class="card linkcard" href="#/training">💡 ${sugg.length} Steigerungsvorschlag${sugg.length > 1 ? 'e' : ''} ›</a>`);
-  const lb = S.meta.lastBackup;
-  if (Object.keys(S.days).length > 7 && (!lb || daysBetween(lb, today) > 14)) {
-    notes.push(`<a class="card linkcard" href="#/mehr">💾 ${lb ? `Letztes Backup vor ${daysBetween(lb, today)} Tagen` : 'Noch kein Backup gemacht'} – jetzt sichern ›</a>`);
-  }
+  const due = backupDue({ lastBackup: S.meta.lastBackup, every: S.meta.backupEvery ?? 14, hasData: hasUserData(), today });
+  if (due) notes.push(backupNote(due));
 
   // ---- Ampel-Zählung ----
   const counts = { green: 0, yellow: 0, red: 0 };

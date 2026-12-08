@@ -61,8 +61,9 @@ function bind() {
     draw();
   });
   $('#wdel', root)?.addEventListener('click', async () => {
-    if (!await ask({ title: 'Gewicht dieser Woche löschen?', ok: 'Löschen', danger: true })) return;
+    if (!await ask({ title: 'Gewicht dieser Woche löschen?', text: 'Der Wert kommt in den Papierkorb (30 Tage).', ok: 'Löschen', danger: true })) return;
     await saveWeek({ week, weight: null });
+    toast('In den Papierkorb verschoben');
     draw();
   });
 }

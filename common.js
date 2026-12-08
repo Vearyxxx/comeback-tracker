@@ -37,39 +37,59 @@ export function hintBox(title, lines) {
  * ask({title, text, ok, cancel, danger}) → Promise<boolean>
  * askText({title, text, label, value, ok}) → Promise<string|null>
  * info({title, text}) → Promise<void> (nur „OK“)
+ * askPassword({title, text, confirm}) → Promise<string|null> (bei confirm zweimal eingeben, mind. 8 Zeichen)
  */
-function dialog({ title, text = '', ok = 'OK', cancel = 'Abbrechen', danger = false, input = null }) {
+function dialog({ title, text = '', ok = 'OK', cancel = 'Abbrechen', danger = false, inputs = null, validate = null }) {
   return new Promise((resolve) => {
     const prevFocus = document.activeElement;
     const wrap = document.createElement('div');
     wrap.className = 'dlg-wrap';
     const lines = String(text).split('\n').filter(Boolean).map((l) => `<p>${esc(l)}</p>`).join('');
+    const fields = (inputs || []).map((f, i) => `<label class="dlg-field"><span>${esc(f.label || '')}</span><input id="dlgIn${i ? i + 1 : ''}" type="${f.type || 'text'}" enterkeyhint="${i === inputs.length - 1 ? 'done' : 'next'}" autocomplete="${f.ac || (f.type === 'password' ? 'new-password' : 'off')}" autocapitalize="${f.type === 'password' ? 'off' : 'sentences'}" spellcheck="false" value="${esc(f.value || '')}"></label>`).join('');
     wrap.innerHTML = `
       <div class="dlg-bg"></div>
       <div class="dlg" role="alertdialog" aria-modal="true" aria-labelledby="dlgT" aria-describedby="dlgD">
         <h3 id="dlgT">${esc(title)}</h3>
         <div id="dlgD" class="dlg-text">${lines}</div>
-        ${input ? `<label class="dlg-field"><span>${esc(input.label || '')}</span><input id="dlgIn" type="text" enterkeyhint="done" autocomplete="off" value="${esc(input.value || '')}"></label>` : ''}
+        ${fields}
+        <p class="dlg-err" role="alert" hidden></p>
         <div class="dlg-btns">
           ${cancel ? `<button class="btn ghost" data-v="0">${esc(cancel)}</button>` : ''}
           <button class="btn ${danger ? 'danger solid' : ''}" data-v="1">${esc(ok)}</button>
         </div>
       </div>`;
     document.body.append(wrap);
-    const inp = wrap.querySelector('#dlgIn');
+    const ins = [...wrap.querySelectorAll('.dlg-field input')];
+    const inp = ins[0];
+    const values = () => ins.map((x, i) => (inputs[i].type === 'password' ? x.value : x.value.trim()));
     const done = (v) => {
+      if (v && validate) {
+        const err = validate(values());
+        if (err) {
+          const p = wrap.querySelector('.dlg-err');
+          p.textContent = err;
+          p.hidden = false;
+          inp.focus();
+          return;
+        }
+      }
       document.removeEventListener('keydown', onKey, true);
       window.removeEventListener('hashchange', onHash);
       wrap.classList.add('closing');
       setTimeout(() => wrap.remove(), 150);
       if (prevFocus?.isConnected) prevFocus.focus();
-      if (input) resolve(v ? inp.value.trim() : null); else resolve(!!v);
+      if (inputs) resolve(v ? (ins.length === 1 ? values()[0] : values()) : null); else resolve(!!v);
     };
     const onHash = () => done(false);
     // Capture-Phase: Escape/Tab gehören dem Dialog, nicht dem Sheet darunter
     const onKey = (e) => {
       if (e.key === 'Escape') { e.preventDefault(); e.stopImmediatePropagation(); done(false); return; }
-      if (e.key === 'Enter' && e.target === inp) { e.preventDefault(); done(true); return; }
+      if (e.key === 'Enter' && ins.includes(e.target)) {
+        e.preventDefault();
+        const i = ins.indexOf(e.target);
+        if (i < ins.length - 1) ins[i + 1].focus(); else done(true);
+        return;
+      }
       if (e.key !== 'Tab') return;
       e.stopImmediatePropagation();
       const f = [...wrap.querySelectorAll('button, input')];
@@ -90,8 +110,21 @@ function dialog({ title, text = '', ok = 'OK', cancel = 'Abbrechen', danger = fa
 }
 
 export const ask = (o) => dialog(o);
-export const askText = (o) => dialog({ ok: 'Speichern', ...o, input: { label: o.label, value: o.value } });
+export const askText = (o) => dialog({ ok: 'Speichern', ...o, inputs: [{ label: o.label, value: o.value }] });
 export const info = (o) => dialog({ ok: 'OK', ...o, cancel: null });
+export const askPassword = ({ confirm = false, ...o }) => dialog({
+  ok: 'Weiter',
+  ...o,
+  inputs: confirm
+    ? [{ label: 'Passwort (mind. 8 Zeichen)', type: 'password' }, { label: 'Passwort wiederholen', type: 'password' }]
+    : [{ label: 'Passwort', type: 'password', ac: 'current-password' }],
+  validate: (v) => {
+    if (!v[0]) return 'Bitte ein Passwort eingeben.';
+    if (confirm && v[0].length < 8) return 'Das Passwort braucht mindestens 8 Zeichen.';
+    if (confirm && v[0] !== v[1]) return 'Die beiden Passwörter stimmen nicht überein.';
+    return null;
+  },
+}).then((r) => (r == null ? null : Array.isArray(r) ? r[0] : r));
 
 /**
  * Bottom-Sheet (Dialog von unten): Fokus bleibt im Dialog, Escape / Hintergrund / nach unten wischen schließt,

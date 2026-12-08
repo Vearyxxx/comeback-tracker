@@ -51,6 +51,9 @@ export async function loadAll() {
     await setMeta('nutritionTargets', { ...(S.meta.nutritionTargets || {}), protein: 90, carbs: 325, fat: 90 });
     await setMeta('nutritionRanges', { protein: [85, 95], carbs: [300, 350], fat: [80, 100] });
   }
+
+  // Papierkorb: Einträge älter als 30 Tage endgültig entfernen
+  await purgeTrash().catch(() => {});
 }
 
 // ---------- Mahlzeiten ----------
@@ -61,6 +64,8 @@ export async function saveMeal(m) {
   return saved;
 }
 export async function deleteMeal(meal) {
+  const photo = meal.photoId != null ? await db.get('photos', meal.photoId) : null;
+  await toTrash('meal', meal, { photo });
   await db.del('meals', meal.id);
   if (meal.photoId != null) await db.del('photos', meal.photoId);
   S.meals = S.meals.filter((x) => x.id !== meal.id);
@@ -75,6 +80,8 @@ export async function savePhysio(p) {
   return saved;
 }
 export async function deletePhysio(id) {
+  const entry = S.physio.find((x) => x.id === id);
+  if (entry) await toTrash('physio', entry);
   await db.del('physio', id);
   S.physio = S.physio.filter((x) => x.id !== id);
 }
@@ -128,6 +135,8 @@ export async function saveSession(s) {
   return saved;
 }
 export async function deleteSession(id) {
+  const s = S.sessions.find((x) => x.id === id);
+  if (s) await toTrash('session', s);
   await db.del('sessions', id);
   S.sessions = S.sessions.filter((x) => x.id !== id);
 }
@@ -142,6 +151,7 @@ export async function saveTemplates(list) {
 // ---------- Woche / Fotos / Steigerungen ----------
 export async function saveWeek(w) {
   if (w.weight == null) {
+    if (S.weeks[w.week]) await toTrash('week', S.weeks[w.week]);
     delete S.weeks[w.week];
     await db.del('weeks', w.week);
   } else {
@@ -159,17 +169,64 @@ export async function addProgression(p) {
   S.progressions.push({ ...p, id });
 }
 
+// ---------- Papierkorb ----------
+// Gelöschte Einträge bleiben TRASH_DAYS Tage wiederherstellbar (nur auf diesem Gerät, nicht im Backup).
+export const TRASH_DAYS = 30;
+export const TRASH_KIND = { session: 'Training', meal: 'Mahlzeit', physio: 'Physio', week: 'Wochen-Gewicht' };
+
+async function toTrash(kind, item, extra = {}) {
+  await db.put('trash', { kind, deletedAt: new Date().toISOString(), item: structuredClone(item), ...extra });
+}
+
+export const listTrash = async () => (await db.getAll('trash'))
+  .filter((t) => t.kind !== 'snapshot')
+  .sort((a, b) => (a.deletedAt < b.deletedAt ? 1 : -1));
+
+/** Eintrag zurückholen. Ist die alte Kennung inzwischen belegt, bekommt er eine neue. */
+export async function restoreFromTrash(id) {
+  const t = await db.get('trash', id);
+  if (!t) return null;
+  const item = structuredClone(t.item);
+  if (t.kind === 'session') {
+    if (S.sessions.some((x) => x.id === item.id)) delete item.id;
+    await saveSession(item);
+  } else if (t.kind === 'meal') {
+    if (t.photo) {
+      const taken = await db.get('photos', t.photo.id);
+      const pid = await db.put('photos', taken ? { ...t.photo, id: undefined } : t.photo);
+      item.photoId = pid;
+    }
+    if (S.meals.some((x) => x.id === item.id)) delete item.id;
+    await saveMeal(item);
+  } else if (t.kind === 'physio') {
+    if (S.physio.some((x) => x.id === item.id)) delete item.id;
+    await savePhysio(item);
+  } else if (t.kind === 'week') {
+    if (S.weeks[item.week]) throw new Error('Für diese Woche ist inzwischen ein anderes Gewicht eingetragen.');
+    await saveWeek(item);
+  }
+  await db.del('trash', id);
+  return t;
+}
+
+export const deleteFromTrash = (id) => db.del('trash', id);
+
+export async function emptyTrash() {
+  for (const t of await listTrash()) await db.del('trash', t.id);
+}
+
+/** Abgelaufene Einträge (und alte Sicherheitskopien) entfernen */
+export async function purgeTrash(now = Date.now()) {
+  let n = 0;
+  for (const t of await db.getAll('trash')) {
+    if (now - new Date(t.deletedAt).getTime() > TRASH_DAYS * 864e5) { await db.del('trash', t.id); n++; }
+  }
+  return n;
+}
+
 // ---------- Komplett ersetzen (Import) ----------
+// Alles in einer Transaktion: scheitert ein Teil, bleibt der alte Stand vollständig erhalten.
 export async function replaceAll(data) {
-  for (const s of db.STORES) await db.clear(s);
-  for (const d of data.days || []) await db.put('days', d);
-  for (const s of data.sessions || []) await db.put('sessions', s);
-  for (const t of data.templates || []) await db.put('templates', t);
-  for (const w of data.weeks || []) await db.put('weeks', w);
-  for (const p of data.progressions || []) await db.put('progressions', p);
-  for (const p of data.photos || []) await db.put('photos', p);
-  for (const m of data.meals || []) await db.put('meals', m);
-  for (const p of data.physio || []) await db.put('physio', p);
-  for (const [key, value] of Object.entries(data.meta || {})) await db.put('meta', { key, value });
+  await db.replaceAtomic({ ...data, meta: Object.entries(data.meta || {}).map(([key, value]) => ({ key, value })) });
   await loadAll();
 }

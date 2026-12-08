@@ -1,13 +1,20 @@
 // Mehr: Wochen-Check, Berichte, Backup/Export, Link zum Gesundheitsdaten-Import, Profil, Hinweise.
 
-import { S, setMeta } from './store.js';
 import {
-  $, esc, isoDate, download, copyText, toast, fmtDate, daysBetween, busy,
+  S, setMeta, listTrash, restoreFromTrash, deleteFromTrash, emptyTrash, TRASH_DAYS, TRASH_KIND,
+} from './store.js';
+import {
+  $, esc, isoDate, download, copyText, toast, fmtDate, fmtNum, daysBetween, busy,
 } from './utils.js';
 import {
-  physioReport, claudeSummary, nutritionSummary, exportJson, importJson, csvDays, csvTraining, csvWeights, csvNutrition, csvPhysio,
+  physioReport, claudeSummary, nutritionSummary, csvDays, csvTraining, csvWeights, csvNutrition, csvPhysio,
 } from './reports.js';
-import { DISCLAIMER, ask, info } from './common.js';
+import {
+  exportBackup, readBackup, restoreBackup, undoRestore, getSnapshot, backupDue, hasUserData, BACKUP_EVERY, LABEL,
+} from './backup.js';
+import {
+  DISCLAIMER, ask, info, askPassword, openSheet,
+} from './common.js';
 
 let root;
 
@@ -24,6 +31,11 @@ async function draw() {
     const est = await navigator.storage?.estimate?.();
     storage = `${est ? `Belegt: ${(est.usage / 1048576).toFixed(1)} MB. ` : ''}${persisted ? 'Speicher ist als dauerhaft markiert.' : 'Speicher nicht dauerhaft markiert – regelmäßig Backups machen.'}`;
   } catch { /* nicht unterstützt */ }
+
+  const every = S.meta.backupEvery ?? 14;
+  const due = backupDue({ lastBackup: lb, every, hasData: hasUserData() });
+  const snap = await getSnapshot().catch(() => null);
+  const trashN = (await listTrash().catch(() => [])).length;
 
   const theme = document.documentElement.dataset.theme || 'dark';
   root.innerHTML = `
@@ -58,21 +70,33 @@ async function draw() {
     <div id="foodOut"></div>
   </section>
 
-  <section class="card">
-    <h3>Backup & Export</h3>
-    <p class="muted small">${lb ? `Letztes JSON-Backup: ${esc(fmtDate(lb))} (vor ${daysBetween(lb, isoDate())} Tagen)` : 'Noch kein Backup gemacht.'} ${esc(storage)}</p>
-    <label class="check"><input type="checkbox" id="withPhotos" checked> Essensfotos mitsichern (Nährwerte werden immer gesichert)</label>
-    <button class="btn block" id="exportJson">Komplett-Backup (JSON) speichern</button>
-    <div class="row wrap gap-top">
+  <section class="card" id="backup">
+    <h3>Datensicherung</h3>
+    <p class="bk-status ${due ? 'due' : 'fine'}">${lb ? `Letztes Backup: ${esc(fmtDate(lb))} (${ago(daysBetween(lb, isoDate()))})${due ? ' – Zeit für ein neues.' : ''}` : `Noch kein Backup gemacht${due ? ' – bitte jetzt eines erstellen.' : '.'}`}</p>
+    <p class="muted small">${esc(storage)} Die Daten liegen nur in diesem Browser. Wird Safari-Speicher gelöscht oder das Gerät verloren, hilft nur ein Backup.</p>
+    <span class="lbl">Erinnerung</span>
+    <div class="seg" id="bkEvery">${BACKUP_EVERY.map((d) => `<button class="chip ${every === d ? 'on' : ''}" data-every="${d}">${d ? `alle ${d} Tage` : 'aus'}</button>`).join('')}</div>
+    <label class="check"><input type="checkbox" id="withPhotos" checked> Fotos mitsichern (Nährwerte werden immer gesichert)</label>
+    <label class="check"><input type="checkbox" id="encrypt"> Mit Passwort verschlüsseln <span class="muted small">– sinnvoll, wenn die Datei in iCloud, Mail oder auf fremden Geräten liegt</span></label>
+    <button class="btn block" id="exportJson">Backup speichern</button>
+    <p class="muted tiny">Enthält alle Einträge, Pläne, Einstellungen und Profil – nie den API-Schlüssel. Mit Prüfsumme, damit Beschädigungen beim Einlesen auffallen.</p>
+
+    <label class="lbl" for="importJson">Backup wiederherstellen</label>
+    <input type="file" id="importJson" accept="application/json,.json">
+    <p class="muted tiny">Die Datei wird zuerst geprüft und als Vorschau gezeigt. Erst nach Bestätigung werden die Daten ersetzt – in einem Schritt, der aktuelle Stand wird vorher als Sicherheitskopie aufbewahrt.</p>
+    ${snap ? `<div class="bk-snap"><b>Sicherheitskopie vorhanden</b><span class="small muted">Stand vor der Wiederherstellung am ${esc(fmtDate(isoDate(new Date(snap.deletedAt))))}: ${esc(countsText(snap.counts))}</span><button class="btn ghost sm" id="undoRestore">Wiederherstellung rückgängig machen</button></div>` : ''}
+
+    <span class="lbl">Export als Tabelle (CSV)</span>
+    <div class="row wrap">
       <button class="btn ghost sm" data-csv="tage">CSV Tage</button>
       <button class="btn ghost sm" data-csv="training">CSV Training</button>
       <button class="btn ghost sm" data-csv="gewicht">CSV Gewicht</button>
       <button class="btn ghost sm" data-csv="ernaehrung">CSV Ernährung</button>
       <button class="btn ghost sm" data-csv="physio">CSV Physio</button>
     </div>
-    <label class="lbl">Backup wiederherstellen (ersetzt alle Daten auf diesem Gerät)</label>
-    <input type="file" id="importJson" accept="application/json,.json">
   </section>
+
+  <a class="card linkcard" href="#/papierkorb">🗑️ Papierkorb${trashN ? ` (${trashN})` : ''} – gelöschte Einträge ${TRASH_DAYS} Tage zurückholen ›</a>
 
   <a class="card linkcard" href="#/import">⌚ Gesundheitsdaten importieren (Apple Health, Garmin, CSV) ›</a>
 
@@ -88,6 +112,107 @@ async function draw() {
     <p class="small muted">Alle Daten bleiben lokal auf diesem Gerät (kein Login, kein Server). Leere Felder bleiben leer und werden nicht mitgerechnet.</p>
   </section>`;
   bind();
+}
+
+// =====================================================================
+// Papierkorb
+// =====================================================================
+function trashLine(t) {
+  const it = t.item || {};
+  const d = it.date || it.week;
+  const what = {
+    session: () => `${it.name || 'Training'}${it.duration ? ` · ${it.duration} min` : ''}${it.exercises?.length ? ` · ${it.exercises.length} Übungen` : ''}`,
+    meal: () => `${it.type || 'Mahlzeit'}${it.desc ? ` · ${it.desc.slice(0, 50)}` : ''}${t.photo ? ' · mit Foto' : ''}`,
+    physio: () => `${it.type || 'Physio'}${it.note ? ` · ${String(it.note).slice(0, 50)}` : ''}`,
+    week: () => `${fmtNum(it.weight, 1)} kg`,
+  }[t.kind]?.() || '';
+  return { kind: TRASH_KIND[t.kind] || t.kind, date: d ? fmtDate(d) : '', what };
+}
+
+export async function renderTrash(el) {
+  const list = await listTrash();
+  const box = document.createElement('div');
+  el.replaceChildren(box);
+  const left = (t) => Math.max(0, TRASH_DAYS - Math.floor((Date.now() - new Date(t.deletedAt).getTime()) / 864e5));
+  box.innerHTML = `
+    <section class="card">
+      <h3>Papierkorb</h3>
+      <p class="small muted">Gelöschte Trainings, Mahlzeiten (mit Foto), Physio-Einträge und Wochen-Gewichte bleiben hier ${TRASH_DAYS} Tage und lassen sich zurückholen. Danach werden sie endgültig entfernt. Der Papierkorb liegt nur auf diesem Gerät und ist nicht im Backup.</p>
+    </section>
+    ${list.length ? `<section class="card"><ul class="trash-list">${list.map((t) => {
+      const l = trashLine(t);
+      return `<li data-id="${t.id}">
+        <div class="grow"><b>${esc(l.kind)}</b> <span class="muted small">${esc(l.date)}</span><div class="small">${esc(l.what)}</div>
+        <div class="tiny muted">gelöscht ${esc(fmtDate(isoDate(new Date(t.deletedAt))))} · noch ${left(t)} Tage</div></div>
+        <div class="trash-btns"><button class="btn sm" data-restore>Zurückholen</button><button class="x" data-purge aria-label="Endgültig löschen">×</button></div>
+      </li>`;
+    }).join('')}</ul>
+    <button class="btn danger block" id="emptyTrash">Papierkorb leeren (${list.length})</button></section>`
+    : '<section class="card"><div class="chart-empty">Der Papierkorb ist leer.</div></section>'}`;
+
+  box.addEventListener('click', async (e) => {
+    const li = e.target.closest('li[data-id]');
+    const id = li && Number(li.dataset.id);
+    if (e.target.closest('[data-restore]')) {
+      try {
+        const t = await restoreFromTrash(id);
+        toast(`${TRASH_KIND[t?.kind] || 'Eintrag'} zurückgeholt`);
+      } catch (err) {
+        await info({ title: 'Zurückholen nicht möglich', text: err.message });
+      }
+      renderTrash(el);
+    } else if (e.target.closest('[data-purge]')) {
+      if (!await ask({ title: 'Endgültig löschen?', text: 'Dieser Eintrag lässt sich danach nicht mehr zurückholen.', ok: 'Endgültig löschen', danger: true })) return;
+      await deleteFromTrash(id);
+      renderTrash(el);
+    } else if (e.target.closest('#emptyTrash')) {
+      if (!await ask({ title: 'Papierkorb leeren?', text: `${list.length} Einträge werden endgültig gelöscht und lassen sich nicht mehr zurückholen.`, ok: 'Endgültig löschen', danger: true })) return;
+      await emptyTrash();
+      toast('Papierkorb geleert');
+      renderTrash(el);
+    }
+  });
+}
+
+const ago = (n) => (n <= 0 ? 'heute' : n === 1 ? 'gestern' : `vor ${n} Tagen`);
+
+const countsText = (c = {}) => Object.entries(LABEL).filter(([k]) => c[k]).map(([k, l]) => `${c[k]} ${l}`).join(', ') || 'keine Einträge';
+
+/** Vorschau vor dem Wiederherstellen: was ist drin, was wird ersetzt, ist die Datei in Ordnung? */
+function showRestorePreview(name, { data, report }) {
+  const now = {
+    days: Object.keys(S.days).length, sessions: S.sessions.length, templates: S.templates.length, weeks: Object.keys(S.weeks).length,
+    progressions: S.progressions.length, meals: S.meals.length, physio: S.physio.length,
+  };
+  const blocked = report.errors.length > 0;
+  const chk = { ok: '✓ Prüfsumme stimmt – Datei unverändert', missing: 'Ohne Prüfsumme (ältere Sicherung)', mismatch: '✗ Prüfsumme stimmt nicht' }[report.checksum];
+  const rows = Object.entries(LABEL).map(([k, l]) => `<tr><td>${l}</td><td class="num">${report.counts[k] ?? 0}</td><td class="num muted">${k === 'photos' ? '–' : now[k] ?? 0}</td></tr>`).join('');
+  openSheet({
+    title: 'Backup prüfen',
+    html: `
+      <p class="small"><b>${esc(name)}</b><br>${report.exportedAt ? `Erstellt am ${esc(fmtDate(isoDate(new Date(report.exportedAt))))}` : 'Erstellungsdatum unbekannt'}${report.encrypted ? ' · 🔒 verschlüsselt' : ''}</p>
+      <p class="small ${report.checksum === 'ok' ? 'ok-text' : report.checksum === 'mismatch' ? 'bad-text' : 'muted'}">${chk}</p>
+      <table class="simple bk-table"><thead><tr><th>Bereich</th><th class="num">im Backup</th><th class="num">jetzt</th></tr></thead><tbody>${rows}</tbody></table>
+      ${report.errors.length ? `<div class="card alert"><b>Wiederherstellen nicht möglich</b><ul class="plain">${report.errors.map((x) => `<li class="small">${esc(x)}</li>`).join('')}</ul><p class="small">Deine Daten auf diesem Gerät bleiben unverändert. Versuche eine andere Sicherung.</p></div>` : ''}
+      ${report.warnings.length ? `<div class="card hint"><b>Hinweise</b><ul class="plain">${report.warnings.map((x) => `<li class="small">${esc(x)}</li>`).join('')}</ul></div>` : ''}
+      ${blocked ? '' : `<p class="small">Alle Daten auf diesem Gerät werden durch das Backup <b>ersetzt</b>. Der jetzige Stand wird vorher als Sicherheitskopie aufbewahrt und lässt sich unter Mehr → Datensicherung zurückholen. Dein API-Schlüssel bleibt erhalten.</p>`}
+      <div class="row wrap gap-top">
+        ${blocked ? '' : '<button class="btn danger solid" id="doRestore">Jetzt wiederherstellen</button>'}
+        <button class="btn ghost" data-close>${blocked ? 'Schließen' : 'Abbrechen'}</button>
+      </div>`,
+    bind: (body, close) => {
+      $('#doRestore', body)?.addEventListener('click', (e) => busy(e.currentTarget, async () => {
+        try {
+          await restoreBackup(data);
+          close();
+          toast('Backup wiederhergestellt');
+          location.hash = '#/heute';
+        } catch (err) {
+          await info({ title: 'Wiederherstellen fehlgeschlagen', text: `${err.message}\nDeine bisherigen Daten wurden nicht verändert.` });
+        }
+      }));
+    },
+  });
 }
 
 function outBox(text, id, printable) {
@@ -127,12 +252,49 @@ function bind() {
     copyText(text);
   }));
 
-  $('#exportJson', root).addEventListener('click', (e) => busy(e.currentTarget, async () => {
-    const json = await exportJson($('#withPhotos', root).checked);
-    download(`comeback-backup-${isoDate()}.json`, json, 'application/json');
-    toast('Backup erstellt');
+  $('#bkEvery', root).addEventListener('click', async (e) => {
+    const b = e.target.closest('[data-every]');
+    if (!b) return;
+    await setMeta('backupEvery', Number(b.dataset.every));
+    toast(Number(b.dataset.every) ? `Erinnerung alle ${b.dataset.every} Tage` : 'Backup-Erinnerung aus');
     draw();
-  }));
+  });
+  $('#exportJson', root).addEventListener('click', async (e) => {
+    const btn = e.currentTarget;
+    let password = null;
+    if ($('#encrypt', root).checked) {
+      password = await askPassword({
+        confirm: true,
+        title: 'Backup verschlüsseln',
+        text: 'Ohne dieses Passwort kann niemand die Sicherung öffnen – auch du nicht. Es wird nirgends gespeichert.\nBitte sicher notieren, z. B. im Passwort-Manager.',
+        ok: 'Verschlüsseln',
+      });
+      if (password == null) return;
+    }
+    await busy(btn, async () => {
+      try {
+        const { text, filename } = await exportBackup({ withPhotos: $('#withPhotos', root).checked, password });
+        download(filename, text, 'application/json');
+        toast(password ? 'Verschlüsseltes Backup erstellt' : 'Backup erstellt');
+      } catch (err) {
+        await info({ title: 'Backup fehlgeschlagen', text: `${err.message}\nEs wurde nichts verändert. Tipp: ohne Fotos versuchen, falls der Speicher knapp ist.` });
+      }
+    });
+    draw();
+  });
+  $('#undoRestore', root)?.addEventListener('click', async (e) => {
+    const btn = e.currentTarget; // nach dem await ist currentTarget nicht mehr gesetzt
+    if (!await ask({ title: 'Wiederherstellung rückgängig machen?', text: 'Der Stand vor der letzten Wiederherstellung wird zurückgeholt. Alles, was seitdem eingetragen wurde, wird dabei ersetzt.', ok: 'Zurückholen', danger: true })) return;
+    await busy(btn, async () => {
+      try {
+        await undoRestore();
+        toast('Früherer Stand zurückgeholt');
+        location.hash = '#/heute';
+      } catch (err) {
+        await info({ title: 'Nicht möglich', text: `${err.message}\nDeine Daten wurden nicht verändert.` });
+      }
+    });
+  });
   root.querySelectorAll('[data-csv]').forEach((b) => b.addEventListener('click', () => {
     const k = b.dataset.csv;
     const content = { tage: csvDays, training: csvTraining, gewicht: csvWeights, ernaehrung: csvNutrition, physio: csvPhysio }[k]();
@@ -140,16 +302,25 @@ function bind() {
   }));
   $('#importJson', root).addEventListener('change', async (e) => {
     const f = e.target.files[0];
+    e.target.value = '';
     if (!f) return;
-    if (!await ask({ title: 'Backup wiederherstellen?', text: 'Alle aktuellen Daten auf diesem Gerät werden durch das Backup ersetzt.\nTipp: Vorher ein aktuelles Backup herunterladen.', ok: 'Wiederherstellen', danger: true })) { e.target.value = ''; return; }
+    let res = null;
     try {
-      await importJson(await f.text());
-      toast('Backup wiederhergestellt');
-      location.hash = '#/heute';
+      const text = await f.text();
+      for (;;) {
+        try {
+          res = await readBackup(text, () => askPassword({ title: 'Verschlüsselte Sicherung', text: `„${f.name}“ ist mit einem Passwort geschützt.`, ok: 'Öffnen' }));
+          break;
+        } catch (err) {
+          if (err.code === 'password' && await ask({ title: 'Öffnen nicht möglich', text: err.message, ok: 'Nochmal versuchen' })) continue;
+          throw err;
+        }
+      }
     } catch (err) {
-      e.target.value = '';
-      await info({ title: 'Import fehlgeschlagen', text: `${err.message}\nDeine bisherigen Daten wurden nicht verändert.` });
+      await info({ title: 'Sicherung kann nicht verwendet werden', text: `${err.message}\nDeine Daten auf diesem Gerät wurden nicht verändert.` });
+      return;
     }
+    if (res) showRestorePreview(f.name, res);
   });
 
   $('#saveProfile', root).addEventListener('click', async () => {

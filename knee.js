@@ -300,9 +300,9 @@ export function openPhysio(entry, opts = {}) {
         opts.onSave?.();
       });
       $('#pDel', body)?.addEventListener('click', async () => {
-        if (!await ask({ title: 'Physio-Eintrag löschen?', text: 'Das lässt sich nicht rückgängig machen.', ok: 'Löschen', danger: true })) return;
+        if (!await ask({ title: 'Physio-Eintrag löschen?', text: 'Der Eintrag kommt in den Papierkorb und lässt sich 30 Tage lang zurückholen (Mehr → Papierkorb).', ok: 'Löschen', danger: true })) return;
         await deletePhysio(entry.id);
-        toast('Gelöscht');
+        toast('In den Papierkorb verschoben');
         close();
         if (root?.isConnected) draw();
         opts.onSave?.();

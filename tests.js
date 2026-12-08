@@ -1,5 +1,6 @@
 // Tests für Berechnungen – laufen im Browser gegen die echten Module (tests.html).
-// Es werden KEINE Daten gespeichert: alle Tests arbeiten mit eigenen Test-Objekten.
+// Echte Daten werden nie berührt: Tests arbeiten mit eigenen Test-Objekten, Datenbank-Tests
+// mit einer eigenen Test-Datenbank („comeback-tracker-test“), die am Ende wieder gelöscht wird.
 
 import { ampel, loadHints, green3w, ADVICE } from './logic.js';
 import {
@@ -25,6 +26,17 @@ import {
 } from './healthimport.js';
 import { dayInfo, periodSummary } from './calendar.js';
 import { addDays, dateRange, weekStart } from './utils.js';
+import * as db from './db.js';
+import {
+  S, loadAll, saveSession, deleteSession, saveDay, listTrash, restoreFromTrash, purgeTrash,
+} from './store.js';
+import {
+  canonical, sha256, verifyChecksum, parseBackupText, validateBackup, encryptText, decryptText, readBackup,
+  restoreBackup, undoRestore, getSnapshot, buildBackup, backupDue, countsOf, BackupError,
+} from './backup.js';
+
+// Datenbank-Tests laufen in einer EIGENEN Test-Datenbank – echte Daten werden nie berührt.
+db.useDatabase('comeback-tracker-test');
 
 const results = [];
 let group = '';
@@ -425,6 +437,123 @@ section('Diagramme & Dialoge');
   eq('Texteingabe wird getrimmt übernommen', await p3, 'Neu');
   await new Promise((r) => setTimeout(r, 200));
   ok('Dialog wird danach entfernt', !document.querySelector('.dlg-wrap'));
+}
+
+section('Datensicherung: Prüfung');
+{
+  const base = () => ({
+    app: 'comeback-tracker', version: 2, exportedAt: '2026-12-08T10:00:00.000Z',
+    days: [{ date: '2026-12-07', pain: 2, rhr: 55 }, { date: '2026-12-08', pain: 1 }],
+    sessions: [{ id: 1, date: '2026-12-08', name: 'Kraft A', exercises: [] }],
+    templates: [{ id: 'kraft-a', name: 'Kraft A' }], weeks: [], progressions: [],
+    meals: [{ id: 3, date: '2026-12-08', type: 'Mittag', photoId: 9 }], physio: [],
+    meta: { profile: 'x' }, photos: [{ id: 9, date: '2026-12-08', dataUrl: 'data:image/png;base64,AAAA' }],
+  });
+  const b = base();
+  b.counts = countsOf(b);
+  b.checksum = { algo: 'SHA-256', value: await sha256(canonical(b)) };
+  const round = JSON.parse(JSON.stringify(b, null, 1));
+  eq('Prüfsumme nach Speichern/Laden unverändert', await verifyChecksum(round), 'ok');
+  round.days[0].pain = 7;
+  eq('veränderter Wert → Prüfsumme stimmt nicht', await verifyChecksum(round), 'mismatch');
+  eq('alte Sicherung ohne Prüfsumme', await verifyChecksum({ ...base(), version: 1 }), 'missing');
+
+  const code = (fn) => { try { fn(); return 'ok'; } catch (e) { return e instanceof BackupError ? e.code : `anderer Fehler: ${e.message}`; } };
+  const full = JSON.stringify(b);
+  eq('abgeschnittene Datei erkannt', code(() => parseBackupText(full.slice(0, full.length / 2))), 'damaged');
+  eq('leere Datei erkannt', code(() => parseBackupText('  ')), 'empty');
+  eq('fremde JSON-Datei erkannt', code(() => parseBackupText('{"hello":1}')), 'foreign');
+  eq('Sicherung aus neuerer Version erkannt', code(() => parseBackupText(JSON.stringify({ ...b, version: 3 }))), 'newer');
+
+  const v = validateBackup(b);
+  eq('gültige Sicherung: keine Fehler', v.errors, []);
+  eq('Zählung', [v.counts.days, v.counts.sessions, v.counts.meals, v.counts.photos], [2, 1, 1, 1]);
+  const e1 = validateBackup({ ...base(), days: [{ date: '07.12.2026', pain: 1 }] });
+  ok('ungültiges Datum → Fehler', e1.errors.some((x) => /gültiges Datum/.test(x)));
+  ok('doppelter Tag → Fehler', validateBackup({ ...base(), days: [{ date: '2026-12-07' }, { date: '2026-12-07' }] }).errors.some((x) => /doppelt/.test(x)));
+  ok('Messwert als Text → Fehler', validateBackup({ ...base(), days: [{ date: '2026-12-07', pain: '5' }] }).errors.some((x) => /keine Zahlen/.test(x)));
+  const w = validateBackup({ ...base(), days: [{ date: '2026-12-07', pain: 14 }] });
+  ok('unüblicher Wert → nur Hinweis', !w.errors.length && w.warnings.some((x) => /außerhalb/.test(x)));
+  ok('Backup ohne Fotos → Hinweis, Nährwerte bleiben', validateBackup({ ...base(), photos: [] }).warnings.some((x) => /ohne Foto/.test(x)));
+  ok('fehlende Einträge (Zählung passt nicht) → Fehler', validateBackup({ ...base(), counts: { ...countsOf(base()), days: 5 } }).errors.some((x) => /Unvollständig/.test(x)));
+  ok('alte Sicherung → Hinweis „ohne Prüfsumme“', validateBackup({ ...base(), version: 1 }).warnings.some((x) => /ohne Prüfsumme/.test(x)));
+  ok('kaputtes Foto → Fehler', validateBackup({ ...base(), photos: [{ id: 9, dataUrl: 'xyz' }] }).errors.some((x) => /Foto/.test(x)));
+  ok('Bereich mit falschem Format → Fehler', validateBackup({ ...base(), days: {} }).errors.length > 0);
+
+  const realKey = S.meta.aiKey;
+  S.meta.aiKey = 'sk-ant-TEST-nie-ins-backup';
+  const built = JSON.stringify(await buildBackup({ withPhotos: false }));
+  S.meta.aiKey = realKey;
+  if (realKey == null) delete S.meta.aiKey;
+  ok('API-Schlüssel ist nie im Backup', !built.includes('sk-ant-TEST') && !built.includes('"aiKey"'));
+
+  eq('Erinnerung: nie gesichert, Daten da', backupDue({ lastBackup: null, every: 14, hasData: true, today: T }), { days: null });
+  eq('Erinnerung: 15 Tage her, alle 14 Tage', backupDue({ lastBackup: '2026-11-23', every: 14, hasData: true, today: T }), { days: 15 });
+  eq('Erinnerung: 10 Tage her → nicht fällig', backupDue({ lastBackup: '2026-11-28', every: 14, hasData: true, today: T }), null);
+  eq('Erinnerung aus', backupDue({ lastBackup: null, every: 0, hasData: true, today: T }), null);
+  eq('Erinnerung: ohne Daten keine', backupDue({ lastBackup: null, every: 14, hasData: false, today: T }), null);
+}
+
+section('Datensicherung: Verschlüsselung');
+{
+  const secret = JSON.stringify({ app: 'comeback-tracker', version: 2, days: [{ date: '2026-12-08', pain: 3 }], note: 'Knie ä ö ü' });
+  const env = await encryptText(secret, 'test-passwort-123', 1000);
+  ok('verschlüsselte Datei enthält keinen Klartext', !JSON.stringify(env).includes('Knie') && !JSON.stringify(env).includes('pain'));
+  eq('richtiges Passwort → gleicher Inhalt', await decryptText(env, 'test-passwort-123'), secret);
+  let c1 = '';
+  try { await decryptText(env, 'falsch'); } catch (e) { c1 = e.code; }
+  eq('falsches Passwort erkannt', c1, 'password');
+  const tampered = { ...env, data: env.data.slice(0, -8) + (env.data.slice(-8, -7) === 'A' ? 'B' : 'A') + env.data.slice(-7) };
+  let c2 = '';
+  try { await decryptText(tampered, 'test-passwort-123'); } catch (e) { c2 = e.code; }
+  eq('veränderte verschlüsselte Datei erkannt', c2, 'password');
+  const r = await readBackup(JSON.stringify(env), async () => 'test-passwort-123');
+  eq('verschlüsselte Sicherung wird gelesen und geprüft', [r.report.encrypted, r.data.days.length], [true, 1]);
+  eq('Passwortabfrage abgebrochen → nichts passiert', await readBackup(JSON.stringify(env), async () => null), null);
+  ok('zwei Verschlüsselungen desselben Inhalts sehen verschieden aus (Zufallssalz)', (await encryptText(secret, 'test-passwort-123', 1000)).data !== env.data);
+}
+
+section('Datensicherung: Wiederherstellen & Papierkorb (Test-Datenbank)');
+{
+  ok('Tests nutzen eigene Datenbank', db.dbName() === 'comeback-tracker-test');
+  await loadAll();
+  await saveDay({ date: '2026-12-01', pain: 2 });
+  const s = await saveSession({ date: '2026-12-01', name: 'Kraft A', exercises: [] });
+
+  // 1) Schreibfehler mitten im Ersetzen → alter Stand bleibt vollständig
+  let failed = false;
+  try {
+    await db.replaceAtomic({ days: [{ date: '2026-12-05', pain: 1 }, { pain: 9 /* ohne Datum = ungültiger Schlüssel */ }] });
+  } catch { failed = true; }
+  const daysAfter = await db.getAll('days');
+  ok('fehlerhaftes Ersetzen bricht ab', failed);
+  eq('… und der alte Stand ist unverändert', [daysAfter.map((d) => d.date), (await db.getAll('sessions')).length], [['2026-12-01'], 1]);
+
+  // 2) Wiederherstellen mit Sicherheitskopie und Rückgängig
+  const backup = {
+    app: 'comeback-tracker', version: 2, exportedAt: '2026-12-08T10:00:00.000Z',
+    days: [{ date: '2026-11-30', pain: 4 }], sessions: [], templates: [{ id: 't1', name: 'Plan' }], weeks: [], progressions: [], meals: [], physio: [],
+    meta: { profile: 'aus Backup' }, photos: [],
+  };
+  await restoreBackup(backup);
+  eq('Backup ersetzt die Daten', [Object.keys(S.days), S.sessions.length, S.meta.profile], [['2026-11-30'], 0, 'aus Backup']);
+  const snap = await getSnapshot();
+  eq('Sicherheitskopie des alten Stands angelegt', [snap?.counts.days, snap?.counts.sessions], [1, 1]);
+  await undoRestore();
+  eq('Rückgängig holt den alten Stand zurück', [Object.keys(S.days), S.sessions.length], [['2026-12-01'], 1]);
+  eq('Sicherheitskopie danach verbraucht', await getSnapshot(), null);
+
+  // 3) Papierkorb
+  await deleteSession(s.id);
+  const tr = await listTrash();
+  eq('gelöschte Einheit liegt im Papierkorb', [S.sessions.length, tr.length, tr[0]?.kind], [0, 1, 'session']);
+  await restoreFromTrash(tr[0].id);
+  eq('… und lässt sich zurückholen', [S.sessions.length, S.sessions[0]?.name, (await listTrash()).length], [1, 'Kraft A', 0]);
+  await deleteSession(S.sessions[0].id);
+  eq('nach 30 Tagen automatisch entfernt', [await purgeTrash(Date.now() + 31 * 864e5), (await listTrash()).length], [1, 0]);
+
+  await db.closeDb();
+  await new Promise((res) => { const rq = indexedDB.deleteDatabase('comeback-tracker-test'); rq.onsuccess = rq.onerror = rq.onblocked = res; });
 }
 
 // ---------- Ausgabe ----------

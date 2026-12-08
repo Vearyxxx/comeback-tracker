@@ -101,8 +101,45 @@ als „von dir korrigiert“ markiert.
 ## Backups – bitte ernst nehmen
 
 Die Daten liegen nur im Speicher der App auf dem iPhone. Wenn du die App vom Home-Bildschirm löschst oder iOS den Speicher
-räumt, sind sie weg. Deshalb **alle 1–2 Wochen**: *Mehr → Komplett-Backup (JSON) speichern* → in „Dateien“/iCloud ablegen.
-Der Verlauf erinnert dich, wenn das letzte Backup älter als 14 Tage ist. Wiederherstellen: *Mehr → Backup wiederherstellen*.
+räumt, sind sie weg. Deshalb regelmäßig: *Mehr → Datensicherung → Backup speichern* → in „Dateien“/iCloud ablegen.
+
+- **Erinnerung**: alle 7, 14 (Standard) oder 30 Tage oder aus – als Karte auf *Heute* und *Verlauf*.
+- **Prüfsumme**: Jedes Backup enthält eine SHA-256-Prüfsumme und die Anzahl der Einträge. Beim Einlesen fällt auf, wenn die
+  Datei abgeschnitten, verändert oder beschädigt ist. Ältere Backups ohne Prüfsumme werden weiter gelesen (mit Hinweis).
+- **Verschlüsselt (optional)**: Haken „Mit Passwort verschlüsseln“. AES-256-GCM, Schlüssel per PBKDF2 aus dem Passwort,
+  alles lokal im Browser. Das Passwort wird nirgends gespeichert – **ohne Passwort ist das Backup nicht mehr zu öffnen.**
+- **Wiederherstellen**: Datei wählen → sie wird geprüft und als Vorschau gezeigt (was ist drin, was ist jetzt auf dem Gerät,
+  Fehler/Hinweise). Erst nach „Jetzt wiederherstellen“ werden die Daten ersetzt – in einem einzigen Schritt: Scheitert etwas,
+  bleibt der alte Stand vollständig erhalten. Der bisherige Stand wird als Sicherheitskopie aufbewahrt
+  (*Wiederherstellung rückgängig machen*). Der API-Schlüssel bleibt dabei auf dem Gerät erhalten.
+- **Papierkorb** (*Mehr → Papierkorb*): Gelöschte Trainings, Mahlzeiten (mit Foto), Physio-Einträge und Wochen-Gewichte bleiben
+  30 Tage zurückholbar. Nicht erfasst: Überschreiben eines Eintrags, gelöschte Trainingspläne, „Importierte Daten entfernen“.
+  Der Papierkorb ist nicht im Backup.
+- **Grenze**: Ob eine heruntergeladene Datei wirklich gespeichert wurde, kann eine Web-App nicht prüfen. „Letztes Backup“
+  zählt ab dem Erstellen der Datei.
+
+## Sicherheit des API-Schlüssels
+
+Ehrlich: Ein Schlüssel, den eine Web-App direkt im Browser verwendet, ist **nicht vollständig geschützt**. Er liegt
+unverschlüsselt im Browser-Speicher (IndexedDB). Wer das entsperrte Gerät hat, an die Entwicklerwerkzeuge kommt oder Code in
+die Seite einschleust, könnte ihn lesen und auf deine Kosten nutzen. Gesundheitsdaten öffnet der Schlüssel nicht.
+Er kommt nie ins Backup und nicht in die Sicherheitskopie.
+
+So begrenzt du das Risiko:
+1. In der Anthropic Console ein **monatliches Ausgabenlimit** setzen und nur wenig Guthaben aufladen.
+2. Einen **eigenen Schlüssel nur für diese App** anlegen (eigener Workspace).
+3. Bei Verdacht den Schlüssel in der Console **löschen** und neu anlegen; in der App *Schlüssel entfernen*, wenn ungenutzt.
+4. Gerät mit Code/Face ID sperren.
+
+**Sicherere Alternative (Vorschlag, nicht eingebaut):** ein kleiner eigener Vermittlungs-Server („Proxy“), z. B. ein
+Cloudflare Worker. Der Anthropic-Schlüssel liegt dann als Geheimnis nur auf dem Server; die App schickt Foto und
+Beschreibung an den Worker, der die Anfrage an Anthropic weiterreicht. Dazu braucht es:
+- ein Cloudflare-Konto, den Worker-Code und den Schlüssel als „Secret“,
+- ein eigenes Zugangstoken für die App (sonst könnte jeder deinen Worker nutzen), CORS nur für deine GitHub-Pages-Adresse,
+- ein Ausgabenlimit bleibt trotzdem sinnvoll.
+Nachteil: Die Essensdaten laufen zusätzlich über diesen Server, und du musst ihn einrichten und pflegen.
+Das Zugangstoken für den Proxy läge wieder im Browser – es schützt aber den eigentlichen Anthropic-Schlüssel und lässt
+sich auf dem Server jederzeit sperren oder begrenzen.
 
 ## Logik im Überblick
 
@@ -149,6 +186,7 @@ comeback-tracker/          (alles in einer Ebene, keine Unterordner)
 ├─ reports.js              Berichte, Export/Import, Spalten-Erkennung für Tageswerte-CSV
 ├─ healthimport.js         Import Apple Health / Garmin / CSV, Herkunft, Duplikat-Schutz
 ├─ calendar.js             Trainingskalender (Monat/Woche, Tages-Detail, Ruhetage)
+├─ backup.js               Backup mit Prüfsumme, Prüfung, Verschlüsselung, sichere Wiederherstellung, Erinnerung
 ├─ zip.js                  ZIP-Leser (Streaming, lokal) für Export-Dateien
 ├─ ai.js                   Nährwert-Schätzung über die Claude API
 └─ Bildschirme:            today, training, nutrition, dashboard, phases, week, more, common (.js)

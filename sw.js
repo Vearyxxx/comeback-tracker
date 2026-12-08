@@ -3,7 +3,7 @@
 // Nach einem Update siehst du die neue Version beim Ã¼bernÃ¤chsten Ã–ffnen.
 // FÃ¼r ein sofortiges, sauberes Update: VERSION erhÃ¶hen.
 
-const VERSION = 'v16';
+const VERSION = 'v17';
 const CACHE = `comeback-${VERSION}`;
 const ASSETS = [
   './',
@@ -24,6 +24,7 @@ const ASSETS = [
   './zip.js',
   './healthimport.js',
   './calendar.js',
+  './backup.js',
   './ai.js',
   './nutrition.js',
   './common.js',
