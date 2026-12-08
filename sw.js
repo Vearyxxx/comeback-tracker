@@ -3,7 +3,7 @@
 // Nach einem Update siehst du die neue Version beim übernächsten Öffnen.
 // Für ein sofortiges, sauberes Update: VERSION erhöhen.
 
-const VERSION = 'v10';
+const VERSION = 'v11';
 const CACHE = `comeback-${VERSION}`;
 const ASSETS = [
   './',
@@ -18,6 +18,7 @@ const ASSETS = [
   './progress.js',
   './charts.js',
   './reports.js',
+  './knee.js',
   './ai.js',
   './nutrition.js',
   './common.js',

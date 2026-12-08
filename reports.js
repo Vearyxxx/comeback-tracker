@@ -6,7 +6,7 @@ import {
   isoDate, addDays, dateRange, fmtDate, fmtNum, fmtMin, avg, blobToDataUrl, dataUrlToBlob, weekStart,
 } from './utils.js';
 import {
-  ampel, alarmsOf, morningLabel, BASELINE, AMPEL_LABEL, loadHints, LOCATIONS,
+  ampel, alarmsOf, morningLabel, BASELINE, AMPEL_LABEL, loadHints, LOCATIONS, mobilityLabel, CAPACITY,
 } from './logic.js';
 import { sessionsDesc, entrySummary, cardioSummary } from './progress.js';
 import { currentPhase, criterionState } from './phases.js';
@@ -27,6 +27,32 @@ function nutritionText(date) {
 
 const A = { green: 'G', yellow: 'Y', red: 'R' };
 const locText = (d) => (d.painLoc || []).map((v) => LOCATIONS.find((l) => l.v === v)?.label || v).join('/');
+
+/** Reha-Tagebuch eines Tages als Textteile (nur erfasste Felder) */
+function rehaParts(d) {
+  const p = [];
+  if (d.painWhen?.length) p.push(`Schmerz bei: ${d.painWhen.join(', ')}`);
+  if (d.mobility) p.push(`Beweglichkeit: ${mobilityLabel(d.mobility)}`);
+  if (d.loadCap != null) p.push(`Belastbarkeit ${d.loadCap}/5 (${CAPACITY[d.loadCap - 1]})`);
+  if (d.romFlex != null) p.push(`Beugung ${d.romFlex}°`);
+  if (d.romExt != null) p.push(`Streckdefizit ${d.romExt}°`);
+  if (d.girth != null) p.push(`Umfang ${fmtNum(d.girth, 1)} cm`);
+  return p;
+}
+
+/** Physio-Einträge eines Zeitraums als Zeilen */
+function physioLines(from, to) {
+  const out = [];
+  const list = S.physio.filter((p) => p.date >= from && p.date <= to).sort((a, b) => (a.date < b.date ? -1 : 1));
+  for (const p of list) {
+    out.push(`${fmtDate(p.date)}${p.time ? ` ${p.time}` : ''} ${p.type || 'Termin'}${p.content ? `: ${p.content.replace(/\s+/g, ' ')}` : ''}`);
+    if (p.feedback) out.push(`   Rückmeldung: ${p.feedback.replace(/\s+/g, ' ')}`);
+    if (p.exercises) out.push(`   Übungen: ${p.exercises.replace(/\s+/g, ' ')}`);
+    if (p.restrictions) out.push(`   Einschränkungen: ${p.restrictions.replace(/\s+/g, ' ')}`);
+    if (p.clearance) out.push(`   Freigabe laut Physio: ${p.clearance.replace(/\s+/g, ' ')}`);
+  }
+  return out;
+}
 
 function periodData(nDays) {
   const to = isoDate();
@@ -109,6 +135,33 @@ export function physioReport() {
   const locs = {};
   P.days.forEach((d) => (d.painLoc || []).forEach((l) => { locs[l] = (locs[l] || 0) + 1; }));
   if (Object.keys(locs).length) L.push(`Schmerzort: ${Object.entries(locs).map(([k, v]) => `${LOCATIONS.find((l) => l.v === k)?.label || k} ${v}×`).join(', ')}`);
+  const whens = {};
+  P.days.forEach((d) => (d.painWhen || []).forEach((w) => { whens[w] = (whens[w] || 0) + 1; }));
+  if (Object.keys(whens).length) L.push(`Schmerz bei: ${Object.entries(whens).sort((a, b) => b[1] - a[1]).map(([k, v]) => `${k} ${v}×`).join(', ')}`);
+  const mobs = {};
+  P.days.forEach((d) => { if (d.mobility) mobs[d.mobility] = (mobs[d.mobility] || 0) + 1; });
+  if (Object.keys(mobs).length) L.push(`Beweglichkeit: ${Object.entries(mobs).map(([k, v]) => `${mobilityLabel(k)} ${v}×`).join(', ')}`);
+  const measured = (key, label, unit, dig = 0) => {
+    const v = P.days.filter((d) => d[key] != null);
+    if (v.length) L.push(`${label}: ${v.map((d) => `${fmtDate(d.date, { day: '2-digit', month: '2-digit' })} ${fmtNum(d[key], dig)}${unit}`).join(' · ')}`);
+  };
+  measured('loadCap', 'Belastbarkeit (1–5, subjektiv)', '');
+  measured('romFlex', 'Beugung', '°');
+  measured('romExt', 'Streckdefizit', '°');
+  measured('girth', 'Knieumfang', ' cm', 1);
+  const kn = P.days.filter((d) => d.kneeNote);
+  if (kn.length) {
+    L.push('Beschwerden (eigene Notizen):');
+    kn.forEach((d) => L.push(`   ${fmtDate(d.date)}: ${d.kneeNote.replace(/\s+/g, ' ')}`));
+  }
+
+  // Physio-Termine im Zeitraum
+  const pl = physioLines(P.from, P.to);
+  if (pl.length) {
+    L.push('');
+    L.push('PHYSIO-TERMINE & RÜCKMELDUNGEN');
+    L.push(...pl);
+  }
 
   // Training
   L.push('');
@@ -196,7 +249,11 @@ export function daySummary(date, photoIds = []) {
   if (d.swelling != null) knee.push(`Schwellung: ${d.swelling ? 'ja' : 'nein'}`);
   if (d.limp != null) knee.push(`Hinken: ${d.limp ? 'ja' : 'nein'}`);
   if (d.morning) knee.push(`Morgen danach: ${morningLabel(d.morning)}`);
+  knee.push(...rehaParts(d));
   L.push(knee.length ? knee.join(' · ') : 'nicht erfasst');
+  if (d.kneeNote) L.push(`Beschwerden: ${d.kneeNote.replace(/\s+/g, ' ')}`);
+  const todayPhysio = physioLines(date, date);
+  if (todayPhysio.length) L.push('Physio heute:', ...todayPhysio);
   const al = alarmsOf(d);
   if (al.length) L.push(`WARNZEICHEN: ${al.map((x) => x.label).join(', ')}`);
   if (d.activities?.length) L.push(`Aktivitäten: ${d.activities.join(', ')}`);
@@ -285,6 +342,8 @@ export function claudeSummary(weeks) {
     const al = alarmsOf(d);
     if (al.length) knee.push(`WARNZEICHEN: ${al.map((x) => x.label).join(', ')}`);
     if (d.morning) knee.push(`M: ${morningLabel(d.morning)}`);
+    knee.push(...rehaParts(d));
+    if (d.kneeNote) knee.push(`Beschwerden: "${d.kneeNote.replace(/\s+/g, ' ')}"`);
     if (knee.length) f.push(knee.join(', '));
     if (d.activities?.length) f.push(d.activities.join(', '));
     const g = [];
@@ -307,6 +366,12 @@ export function claudeSummary(weeks) {
   L.push('');
   L.push(`TRAININGS (${P.sessions.length})`);
   L.push(...(P.sessions.length ? sessionLines(P.sessions) : ['keine']));
+  const pl = physioLines(P.from, P.to);
+  if (pl.length) {
+    L.push('');
+    L.push('PHYSIO-TERMINE & RÜCKMELDUNGEN');
+    L.push(...pl);
+  }
   L.push('');
   L.push('STEIGERUNGSVORSCHLÄGE');
   L.push(...(P.progs.length ? P.progs.map((p) => `${p.date} ${p.name}: ${p.text} → ${p.status === 'accepted' ? 'übernommen' : 'abgelehnt'}`) : ['keine']));
@@ -409,6 +474,7 @@ export async function exportJson(withPhotos = true) {
     weeks: Object.values(S.weeks),
     progressions: S.progressions,
     meals: S.meals,
+    physio: S.physio,
     // API-Schlüssel kommt nie ins Backup
     meta: Object.fromEntries(Object.entries(S.meta).filter(([k]) => !['lastBackup', 'aiKey'].includes(k))),
     photos,
@@ -443,13 +509,15 @@ function csv(rows) {
 }
 
 export function csvDays() {
-  const rows = [['Datum', 'Ampel', 'vorläufig', 'Knie-Schmerz', 'Ort', 'Schwellung', 'Hinken', 'Warnzeichen', 'Morgen-Check (Folgetag)', 'Aktivitäten', 'Ruhepuls', 'HRV', 'Sleep Score', 'Schlaf (min)', 'Stress', 'Body Battery', 'Schritte', 'Befinden (1–5)', 'Tagesform (0–100)', 'Notiz']];
+  const rows = [['Datum', 'Ampel', 'vorläufig', 'Knie-Schmerz', 'Ort', 'Schwellung', 'Hinken', 'Warnzeichen', 'Morgen-Check (Folgetag)', 'Aktivitäten', 'Ruhepuls', 'HRV', 'Sleep Score', 'Schlaf (min)', 'Stress', 'Body Battery', 'Schritte', 'Befinden (1–5)', 'Tagesform (0–100)', 'Notiz',
+    'Schmerz bei', 'Beweglichkeit', 'Belastbarkeit (1–5)', 'Beugung (°)', 'Streckdefizit (°)', 'Knieumfang (cm)', 'Beschwerden']];
   for (const d of Object.values(S.days).sort((a, b) => (a.date < b.date ? -1 : 1))) {
     const a = ampel(d);
     const yn = (v) => (v === true ? 'ja' : v === false ? 'nein' : null);
     rows.push([d.date, a.color ? AMPEL_LABEL[a.color] : null, a.color ? (a.provisional ? 'ja' : 'nein') : null, d.pain, locText(d) || null,
       yn(d.swelling), yn(d.limp), alarmsOf(d).map((x) => x.label).join(', ') || null, d.morning ? morningLabel(d.morning) : null,
-      (d.activities || []).join(', ') || null, d.rhr, d.hrv, d.sleepScore, d.sleepMin, d.stress, d.bodyBattery, d.steps, d.mood, formScore(S.days, d.date).score, d.note]);
+      (d.activities || []).join(', ') || null, d.rhr, d.hrv, d.sleepScore, d.sleepMin, d.stress, d.bodyBattery, d.steps, d.mood, formScore(S.days, d.date).score, d.note,
+      (d.painWhen || []).join(', ') || null, d.mobility ? mobilityLabel(d.mobility) : null, d.loadCap, d.romFlex, d.romExt, d.girth, d.kneeNote]);
   }
   return csv(rows);
 }
@@ -465,6 +533,15 @@ export function csvTraining() {
     for (const e of s.exercises) {
       e.sets.forEach((x, i) => rows.push([s.date, s.name, e.name, i + 1, x.weight, x.reps, x.secs, x.pain, s.duration, null, null, null, i === 0 ? s.note : null]));
     }
+  }
+  return csv(rows);
+}
+
+export function csvPhysio() {
+  const rows = [['Datum', 'Uhrzeit', 'Art', 'Gemacht / getestet', 'Rückmeldung', 'Übungen', 'Einschränkungen', 'Freigabe laut Physio', 'Nächster Termin']];
+  for (const p of [...S.physio].sort((a, b) => (`${a.date}${a.time || ''}` < `${b.date}${b.time || ''}` ? -1 : 1))) {
+    rows.push([p.date, p.time || null, p.type, p.content, p.feedback, p.exercises, p.restrictions, p.clearance,
+      p.nextDate ? `${p.nextDate}${p.nextTime ? ` ${p.nextTime}` : ''}` : null]);
   }
   return csv(rows);
 }

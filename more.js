@@ -5,7 +5,7 @@ import {
   $, esc, isoDate, download, copyText, toast, fmtDate, daysBetween,
 } from './utils.js';
 import {
-  physioReport, claudeSummary, nutritionSummary, exportJson, importJson, csvDays, csvTraining, csvWeights, csvNutrition, garminPreview, garminApply,
+  physioReport, claudeSummary, nutritionSummary, exportJson, importJson, csvDays, csvTraining, csvWeights, csvNutrition, csvPhysio, garminPreview, garminApply,
 } from './reports.js';
 import { DISCLAIMER } from './common.js';
 
@@ -69,6 +69,7 @@ async function draw() {
       <button class="btn ghost sm" data-csv="training">CSV Training</button>
       <button class="btn ghost sm" data-csv="gewicht">CSV Gewicht</button>
       <button class="btn ghost sm" data-csv="ernaehrung">CSV Ernährung</button>
+      <button class="btn ghost sm" data-csv="physio">CSV Physio</button>
     </div>
     <label class="lbl">Backup wiederherstellen (ersetzt alle Daten auf diesem Gerät)</label>
     <input type="file" id="importJson" accept="application/json,.json">
@@ -140,7 +141,7 @@ function bind() {
   });
   root.querySelectorAll('[data-csv]').forEach((b) => b.addEventListener('click', () => {
     const k = b.dataset.csv;
-    const content = { tage: csvDays, training: csvTraining, gewicht: csvWeights, ernaehrung: csvNutrition }[k]();
+    const content = { tage: csvDays, training: csvTraining, gewicht: csvWeights, ernaehrung: csvNutrition, physio: csvPhysio }[k]();
     download(`comeback-${k}-${isoDate()}.csv`, content, 'text/csv;charset=utf-8');
   }));
   $('#importJson', root).addEventListener('change', async (e) => {

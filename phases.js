@@ -34,6 +34,7 @@ export function render(el) {
 function draw() {
   const P = S.meta.phases;
   root.innerHTML = `
+  <a class="small muted back" href="#/knie">‹ Reha-Übersicht</a>
   <section class="card">
     <h2>Phasen</h2>
     <ol class="phase-steps">${P.phases.map((p) => `<li class="${p.id === P.current ? 'on' : p.id < P.current ? 'done' : ''}">${p.id}</li>`).join('')}</ol>

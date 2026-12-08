@@ -12,14 +12,16 @@ export const S = {
   weeks: {},         // { 'YYYY-MM-DD' (Montag): { week, weight, date } }
   progressions: [],  // Steigerungsvorschläge (angenommen / abgelehnt)
   meals: [],         // Mahlzeiten (ohne Bild-Blob; das Foto liegt im Store "photos")
+  physio: [],        // Physio-Termine, Rückmeldungen und Freigaben laut Physio
   meta: {},          // phases, profile, lastBackup ...
 };
 
 export async function loadAll() {
-  const [days, sessions, templates, weeks, progs, meta, meals] = await Promise.all(
-    ['days', 'sessions', 'templates', 'weeks', 'progressions', 'meta', 'meals'].map(db.getAll),
+  const [days, sessions, templates, weeks, progs, meta, meals, physio] = await Promise.all(
+    ['days', 'sessions', 'templates', 'weeks', 'progressions', 'meta', 'meals', 'physio'].map(db.getAll),
   );
   S.meals = meals;
+  S.physio = physio;
   S.days = Object.fromEntries(days.map((d) => [d.date, d]));
   S.sessions = sessions;
   S.weeks = Object.fromEntries(weeks.map((w) => [w.week, w]));
@@ -64,6 +66,18 @@ export async function deleteMeal(meal) {
   S.meals = S.meals.filter((x) => x.id !== meal.id);
 }
 export const getPhoto = (id) => db.get('photos', id);
+
+// ---------- Physio ----------
+export async function savePhysio(p) {
+  const id = await db.put('physio', p);
+  const saved = { ...p, id };
+  S.physio = S.physio.filter((x) => x.id !== id).concat(saved);
+  return saved;
+}
+export async function deletePhysio(id) {
+  await db.del('physio', id);
+  S.physio = S.physio.filter((x) => x.id !== id);
+}
 export const getMeal = (id) => db.get('meals', id);
 
 export function initialPhases(today = isoDate()) {
@@ -155,6 +169,7 @@ export async function replaceAll(data) {
   for (const p of data.progressions || []) await db.put('progressions', p);
   for (const p of data.photos || []) await db.put('photos', p);
   for (const m of data.meals || []) await db.put('meals', m);
+  for (const p of data.physio || []) await db.put('physio', p);
   for (const [key, value] of Object.entries(data.meta || {})) await db.put('meta', { key, value });
   await loadAll();
 }

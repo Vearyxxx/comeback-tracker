@@ -6,6 +6,7 @@ import * as today from './today.js';
 import * as training from './training.js';
 import * as dashboard from './dashboard.js';
 import * as phases from './phases.js';
+import * as knee from './knee.js';
 import * as week from './week.js';
 import * as more from './more.js';
 import * as nutrition from './nutrition.js';
@@ -19,7 +20,8 @@ const ROUTES = [
   [/^vorlagen$/, (el) => training.renderTemplates(el), 'training', 'Vorlagen'],
   [/^essen(?:\/(\d{4}-\d{2}-\d{2}))?$/, (el, m) => nutrition.render(el, m[1]), 'essen', 'Ernährung'],
   [/^verlauf$/, (el) => dashboard.render(el), 'verlauf', 'Verlauf'],
-  [/^phasen$/, (el) => phases.render(el), 'phasen', 'Phasen'],
+  [/^knie$/, (el) => knee.render(el), 'reha', 'Reha'],
+  [/^phasen$/, (el) => phases.render(el), 'reha', 'Phasen'],
   [/^woche$/, (el) => week.render(el), 'mehr', 'Wochen-Check'],
   [/^mehr$/, (el) => more.render(el), 'mehr', 'Berichte & Daten'],
 ];

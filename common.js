@@ -17,6 +17,7 @@ export function ampelCard(title, a) {
       <div class="muted small">${esc(title)}</div>
       <b>${AMPEL_LABEL[a.color]}${a.provisional ? ' (vorläufig)' : ''}: ${ADVICE[a.color]}</b>
       <div class="muted small">${esc(a.reasons.join(' · '))}${a.provisional ? ' · Morgen-Check fehlt noch' : ''}</div>
+      <div class="muted tiny">Automatische Einschätzung aus deinen Angaben – keine medizinische Freigabe.</div>
     </div>
   </section>`;
 }

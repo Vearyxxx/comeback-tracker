@@ -19,11 +19,27 @@ export const THRESH = {
 export const PROGRESSION_TEXT = '+2,5–5 kg oder schwierigere Variante';
 
 // ---------- Tages-Check ----------
+// Bestehende Werte (vorne/aussen/innen) bleiben gültig – neue sind nur ergänzt
 export const LOCATIONS = [
   { v: 'vorne', label: 'Vorne' },
   { v: 'aussen', label: 'Außen' },
   { v: 'innen', label: 'Innen' },
+  { v: 'oben', label: 'Über der Kniescheibe' },
+  { v: 'unten', label: 'Unter der Kniescheibe (Sehne)' },
+  { v: 'hinten', label: 'Kniekehle' },
+  { v: 'tief', label: 'Im Gelenk / diffus' },
 ];
+
+// ---------- Reha-Tagebuch (alles optional) ----------
+export const PAIN_WHEN = ['Treppe runter', 'Treppe hoch', 'Hocke / Kniebeuge', 'Langes Sitzen', 'Gehen', 'Laufen', 'Springen', 'Drehen / Richtungswechsel', 'In Ruhe / nachts'];
+export const MOBILITY = [
+  { v: 'free', label: 'Frei' },
+  { v: 'slight', label: 'Leicht eingeschränkt' },
+  { v: 'limited', label: 'Deutlich eingeschränkt' },
+];
+export const mobilityLabel = (v) => MOBILITY.find((m) => m.v === v)?.label ?? '';
+export const CAPACITY = ['Sehr gering', 'Gering', 'Mittel', 'Gut', 'Voll']; // Belastbarkeit 1–5 (subjektiv)
+export const PHYSIO_TYPES = ['Termin', 'Telefonat / Nachricht', 'Test / Messung'];
 
 export const ACTIVITIES = ['Kraft A', 'Kraft B', 'Indoorbike', 'Gehen', 'Klettern', 'Fußball', 'Schule lang', 'Viel gestanden'];
 
@@ -48,7 +64,7 @@ export const alarmsOf = (day) => ALARMS.filter((a) => day?.alarms?.[a.k]);
 // ---------- Knie-Ampel ----------
 export const AMPEL_LABEL = { green: 'Grün', yellow: 'Gelb', red: 'Rot' };
 export const ADVICE = {
-  green: 'Weitermachen oder steigern',
+  green: 'Wie geplant trainieren, Steigerung nach Plan möglich',
   yellow: 'Stufe halten, Übung leichter',
   red: 'Eine Stufe zurück, 1–2 Tage nur Rad und Gehen',
 };

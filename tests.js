@@ -1,7 +1,11 @@
 // Tests für Berechnungen – laufen im Browser gegen die echten Module (tests.html).
 // Es werden KEINE Daten gespeichert: alle Tests arbeiten mit eigenen Test-Objekten.
 
-import { ampel, loadHints, green3w } from './logic.js';
+import { ampel, loadHints, green3w, ADVICE } from './logic.js';
+import {
+  kneeStats, rolling, painTrend, activityReactions, phaseProgress, nextAppointment, physioNotes,
+} from './knee.js';
+import { DISCLAIMER } from './common.js';
 import {
   formScore, personalBase, periodStats, compareWindow, insights, monthPeriods, quarterPeriods, mean, median, MIN_PARTS,
 } from './insights.js';
@@ -141,6 +145,60 @@ eq('Bereich → Mitte', parseNutrition('Gesamt: Eiweiß 80–90 g, Fett 70 g').p
 eq('ohne Summe: Einträge addiert', parseNutrition('E 20 g / KH 50 g\nE 30 g / KH 70 g'), { protein: 50, carbs: 120, mode: 'sum', n: 2 });
 eq('Prozentangaben werden ignoriert', parseNutrition('Protein 95g, 30 % aus Fett').fat, undefined);
 eq('kein Text → nichts erkannt', parseNutrition('').mode, 'none');
+
+// ---------- Reha / Knie ----------
+section('Reha-Auswertung');
+{
+  const days = mk([
+    { date: T, pain: 2, painLoc: ['unten'], painWhen: ['Treppe runter'], swelling: false, mobility: 'slight' },
+    { date: addDays(T, -1), pain: 4, painLoc: ['unten', 'vorne'], painWhen: ['Treppe runter', 'Hocke / Kniebeuge'], swelling: true },
+    { date: addDays(T, -2), activities: ['Gehen'], note: 'nur Notiz' },
+  ]);
+  const st = kneeStats(days, addDays(T, -6), T);
+  eq('Ø Schmerz nur aus erfassten Tagen', [st.pain.n, st.pain.avg, st.pain.max], [2, 3, 4]);
+  eq('Schwellung: ja-Tage und erfasste Tage', st.swelling, { yes: 1, known: 2 });
+  eq('Schmerzort-Häufigkeit', st.loc, [['unten', 2], ['vorne', 1]]);
+  eq('Situationen-Häufigkeit', st.when[0], ['Treppe runter', 2]);
+  eq('Beweglichkeit zählt nur Angaben', st.mobilityN, 1);
+}
+eq('gleitender Ø ignoriert Lücken', rolling([2, null, 4, null], 2), [2, 2, 4, 4]);
+eq('gleitender Ø ohne Werte bleibt leer', rolling([null, null], 7), [null, null]);
+{
+  const days = {};
+  dateRange(addDays(T, -13), addDays(T, -7)).forEach((d) => { days[d] = { date: d, pain: 4 }; });
+  dateRange(addDays(T, -6), T).forEach((d) => { days[d] = { date: d, pain: 2 }; });
+  const tr = painTrend(days, T);
+  eq('Schmerz-Trend 4 → 2 = besser', [tr.dir, tr.diff], ['better', -2]);
+  eq('Trend braucht je 3 Werte', painTrend(mk([{ date: T, pain: 1 }]), T), null);
+}
+{
+  const days = mk([
+    { date: T, activities: ['Klettern'], morning: 'worse' },
+    { date: addDays(T, -1), activities: ['Klettern', 'Gehen'], morning: 'free' },
+    { date: addDays(T, -2), activities: ['Gehen'] }, // ohne Morgen-Check → zählt nicht
+  ]);
+  const r = activityReactions(days, addDays(T, -6), T);
+  eq('Reaktion: Klettern 2 Tage, 1× schlechter', r.find((x) => x.activity === 'Klettern'), { activity: 'Klettern', n: 2, worse: 1, good: 1 });
+  eq('Reaktion: Tage ohne Morgen-Check zählen nicht', r.find((x) => x.activity === 'Gehen').n, 1);
+}
+{
+  const p = { criteria: [{ text: 'a', done: true }, { text: 'b' }], physioOk: false, startedAt: addDays(T, -9) };
+  eq('Phasen-Fortschritt ohne Physio-Okay', phaseProgress(p, T), { done: 1, total: 2, physioOk: false, daysIn: 10, pct: 33 });
+  eq('Phasen-Fortschritt komplett', phaseProgress({ ...p, criteria: [{ text: 'a', done: true }], physioOk: true }, T).pct, 100);
+}
+{
+  const list = [
+    { id: 1, date: addDays(T, -7), content: 'Test', nextDate: addDays(T, 5), nextTime: '10:00' },
+    { id: 2, date: addDays(T, 3), time: '08:30' },
+    { id: 3, date: addDays(T, -20), nextDate: addDays(T, -10) },
+  ];
+  eq('nächster Termin = frühester künftiger', nextAppointment(list, T), { date: addDays(T, 3), time: '08:30', id: 2 });
+  eq('ohne künftige Termine → keiner', nextAppointment([list[2]], T), null);
+  eq('Freigaben neueste zuerst, leere ignoriert', physioNotes([{ date: '2026-01-01', clearance: 'Gehen' }, { date: '2026-02-01', clearance: 'Rad' }, { date: '2026-03-01', clearance: '  ' }], 'clearance').map((x) => x.clearance), ['Rad', 'Gehen']);
+}
+section('Ampel ist keine Freigabe');
+ok('Grün-Text verspricht keine Freigabe', !/frei|steigern$/i.test(ADVICE.green), ADVICE.green);
+ok('Hinweis „keine medizinische Freigabe“ vorhanden', /keine medizinischen? Freigabe/i.test(DISCLAIMER), DISCLAIMER);
 
 // ---------- Ausgabe ----------
 const pass = results.filter((r) => r.pass).length;

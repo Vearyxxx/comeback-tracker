@@ -633,3 +633,29 @@ ul.tile-ed { list-style: none; margin: 0; padding: 0; }
 @media (min-width: 700px) {
   .tiles { grid-template-columns: repeat(3, 1fr); }
 }
+
+/* ---------- Phase 3: Reha ---------- */
+.reha-diary { margin-top: 12px; border-top: .5px solid var(--line); padding-top: 10px; }
+.reha-diary summary { font-weight: 700; cursor: pointer; padding: 6px 0; }
+.scale.cap { grid-template-columns: repeat(5, 1fr); }
+.sp-row.wide { grid-template-columns: minmax(110px, 46%) 1fr 34px; margin: 6px 0; font-size: 13px; }
+.sp-bar.big { height: 10px; border-radius: 5px; margin: 6px 0 2px; }
+.sp-bar.big i { border-radius: 5px; }
+.crit-list { list-style: none; padding: 0; margin: 12px 0 6px; font-size: 14px; }
+.crit-list li { padding: 5px 0; border-top: .5px solid var(--line); color: var(--muted); }
+.crit-list li.ok { color: var(--text); }
+.trend { margin: 12px 0 0; font-weight: 600; }
+.trend.better { color: var(--green-text); }
+.trend.worse { color: var(--coral); }
+.next-appt { display: flex; flex-direction: column; gap: 2px; padding: 4px 0 6px; }
+.next-appt b { font-size: 20px; letter-spacing: -.02em; }
+.card.clearance { border: 1px solid var(--accent); }
+.card.clearance h4 { margin: 12px 0 4px; font-size: 14px; }
+ul.notes { list-style: none; padding: 0; margin: 6px 0 0; font-size: 14px; }
+ul.notes li { padding: 6px 0; border-top: .5px solid var(--line); }
+ul.notes li b { margin-right: 6px; }
+.physio-list { list-style: none; padding: 0; margin: 0; }
+.physio-item { all: unset; box-sizing: border-box; display: flex; flex-direction: column; gap: 3px; width: 100%; padding: 10px 0; border-top: .5px solid var(--line); cursor: pointer; }
+.physio-item:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 8px; }
+.physio-item .pd { font-size: 12px; color: var(--muted); }
+a.back { display: inline-block; margin: 0 0 8px 4px; text-decoration: none; }

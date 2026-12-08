@@ -1,9 +1,9 @@
 // Kleiner Promise-Wrapper um IndexedDB. Alle Daten bleiben lokal im Browser.
 
 const DB_NAME = 'comeback-tracker';
-const VERSION = 2; // v2: Mahlzeiten (meals)
+const VERSION = 3; // v2: Mahlzeiten (meals), v3: Physio-Termine (physio). Bestehende Stores bleiben unverändert.
 
-export const STORES = ['days', 'sessions', 'templates', 'weeks', 'photos', 'progressions', 'meta', 'meals'];
+export const STORES = ['days', 'sessions', 'templates', 'weeks', 'photos', 'progressions', 'meta', 'meals', 'physio'];
 
 let dbPromise;
 
@@ -24,8 +24,14 @@ function open() {
       make('meals', { keyPath: 'id', autoIncrement: true });     // Mahlzeiten mit Nährwert-Schätzung
       make('progressions', { keyPath: 'id', autoIncrement: true }); // Steigerungsvorschläge
       make('meta', { keyPath: 'key' });                          // Phasen, Profil, Einstellungen
+      make('physio', { keyPath: 'id', autoIncrement: true });    // Physio-Termine und Rückmeldungen
     };
-    req.onsuccess = () => resolve(req.result);
+    req.onsuccess = () => {
+      const db = req.result;
+      // Öffnet ein neuerer App-Stand die Datenbank, diese Verbindung freigeben (sonst blockiert das Update)
+      db.onversionchange = () => { db.close(); dbPromise = null; };
+      resolve(db);
+    };
     req.onerror = () => reject(req.error);
   });
   return dbPromise;

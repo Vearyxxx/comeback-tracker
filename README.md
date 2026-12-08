@@ -15,7 +15,8 @@ Mobile Web-App (PWA) für Training, Knie, Erholung und Gewicht – auf Deutsch, 
 | **Training** | Vorlagen Kraft A, Kraft B, Indoorbike (bearbeitbar). Pro Satz kg, Wdh./Sek., Knie-Schmerz. Letzte Werte als Platzhalter. Steigerungsvorschlag nach 2 Einheiten oben + Ampel grün (max. 1× pro Übung und Woche). |
 | **Essen** | Mahlzeit per Foto und/oder Text. Optional schätzt Claude sofort Eiweiß, Kohlenhydrate, Fett und kcal (eigener API-Schlüssel nötig). Werte korrigierbar oder manuell. Fortschrittsringe für Eiweiß, Kohlenhydrate und Fett mit Zielbereich (änderbar), g Eiweiß pro kg. „Tageswerte eintragen“: ganzen Tag auf einmal – Claude-Antwort einfügen, Werte werden erkannt und gespeichert (ersetzen dann die Mahlzeiten-Summe). |
 | **Verlauf** | Performance-Dashboard: **Tagesform-Score** (0–100 aus HRV, Ruhepuls, Schlaf, Schlafqualität, Befinden, Body Battery, Knie – nur vorhandene Werte, mit Datengrundlage), **Performance Insights** (Ruhepuls-, HRV-, Schlaf-, Knie-Trend, Trainingskonstanz, Schlaf ↔ Befinden – jeweils mit n), Wochenübersicht, Vergleich 7/30/90 Tage, Monate & Quartale, Ampel-Kalender, Diagramme 4 Wochen bis 1 Jahr. |
-| **Phasen** | 5 Phasen mit bearbeitbaren Kriterien. Physio-Okay ist immer ein eigenes Häkchen. |
+| **Reha** | Knie-Verlauf (Schmerz mit Ø 7 Tage und Trend, Ort, Situationen, Beweglichkeit, Belastbarkeit, Umfang, Winkel), Reaktion am Morgen nach Aktivitäten, Physio-Termine mit Rückmeldungen, Übungen, Einschränkungen und *Freigaben laut Physio* (getrennt von der automatischen Ampel), Phasen-Fortschritt. |
+| **Phasen** | 5 Phasen mit bearbeitbaren Kriterien (über Reha erreichbar). Physio-Okay ist immer ein eigenes Häkchen. |
 | **Mehr** | Wochen-Check (Gewicht, Essensfotos), Physio-Bericht (Text + PDF), „Für Claude zusammenfassen“, „Nur Essen für Claude“ (1/2/4 Wochen, direkt kopiert), JSON-Backup/-Wiederherstellung, CSV-Export, Garmin-CSV-Import (experimentell). |
 
 ## Lokal starten (am PC)
@@ -118,6 +119,7 @@ comeback-tracker/          (alles in einer Ebene, keine Unterordner)
 ├─ glance.js               „Auf einen Blick“ auf Heute (Ringe, Kacheln, Serien, Workouts)
 ├─ workouts.js             Trainingsarten (Kraft, Cardio, HIIT, Stretching), Liste mit Status, Sheet „Training starten“
 ├─ share.js                „Tag an Claude schicken“ (Text + Fotos teilen / kopieren)
+├─ knee.js                 Reha-Seite: Knie-Verlauf, Physio-Termine, Freigaben laut Physio
 ├─ insights.js             Tagesform-Score, Zeiträume, Performance Insights (reine Funktionen)
 ├─ tests.html / tests.js   Tests der Berechnungen (im Browser öffnen, speichert nichts)
 ├─ db.js                   IndexedDB-Zugriff

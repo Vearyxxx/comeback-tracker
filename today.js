@@ -4,6 +4,7 @@ import { S, saveDay } from './store.js';
 import { $, $$, esc, isoDate, addDays, fmtDate, num, debounce, weekStart, toast } from './utils.js';
 import {
   ampel, MORNING, ALARMS, alarmsOf, LOCATIONS, ACTIVITIES, redStreak, loadHints, THRESH,
+  PAIN_WHEN, MOBILITY, CAPACITY,
 } from './logic.js';
 import { ampelCard, alertBox, hintBox } from './common.js';
 import { glanceHtml, animateGlance, openTileEditor } from './glance.js';
@@ -15,12 +16,14 @@ let date;
 let root;
 let checkEl;
 let glanceEl;
+let diaryOpen = false; // Reha-Tagebuch bleibt beim Neuzeichnen offen
 
 const cur = () => S.days[date] || { date };
 
 export function render(el, d) {
   root = el;
   date = d && d <= isoDate() ? d : isoDate();
+  diaryOpen = false;
   root.innerHTML = '<div id="glance"></div><div id="check"></div><div id="share"></div>';
   glanceEl = $('#glance', root);
   checkEl = $('#check', root);
@@ -54,9 +57,39 @@ function yesNo(key, val) {
   </div>`;
 }
 
-function numField(key, label, unit, val) {
+function numField(key, label, unit, val, mode = 'numeric') {
   return `<div class="field"><label for="f-${key}">${label}${unit ? ` <span class="muted">(${unit})</span>` : ''}</label>
-    <input id="f-${key}" data-num="${key}" type="number" inputmode="numeric" value="${val ?? ''}" placeholder="–"></div>`;
+    <input id="f-${key}" data-num="${key}" ${mode === 'decimal' ? 'type="text" pattern="[0-9]*[.,]?[0-9]*"' : 'type="number"'} inputmode="${mode}" value="${val != null && mode === 'decimal' ? String(val).replace('.', ',') : val ?? ''}" placeholder="–"></div>`;
+}
+
+const hasRehaDiary = (d) => !!(d.painWhen?.length || d.mobility || d.romFlex != null || d.romExt != null
+  || d.girth != null || d.loadCap != null || d.kneeNote);
+
+// Reha-Tagebuch: genauere Angaben fürs Knie, alles freiwillig
+function rehaDiary(d) {
+  return `<details class="reha-diary" id="rdiary" ${diaryOpen || hasRehaDiary(d) ? 'open' : ''}>
+    <summary>Reha-Tagebuch <span class="muted small">genauer, alles optional</span></summary>
+    <label class="lbl">Wann tut es weh?</label>
+    <div class="chips" id="when">
+      ${PAIN_WHEN.map((w) => `<button class="chip ${d.painWhen?.includes(w) ? 'on' : ''}" data-v="${esc(w)}">${esc(w)}</button>`).join('')}
+    </div>
+    <label class="lbl">Beweglichkeit</label>
+    <div class="seg" id="mob">
+      ${MOBILITY.map((m) => `<button class="chip ${d.mobility === m.v ? 'on' : ''}" data-v="${m.v}">${m.label}</button>`).join('')}
+    </div>
+    <label class="lbl">Belastbarkeit <span class="muted">(dein Gefühl${d.loadCap != null ? `: ${CAPACITY[d.loadCap - 1]}` : ''})</span></label>
+    <div class="scale cap" id="cap">
+      ${CAPACITY.map((c, i) => `<button class="sc ${i < 2 ? 'r' : i < 3 ? 'y' : 'g'} ${d.loadCap === i + 1 ? 'on' : ''}" data-v="${i + 1}" title="${c}">${i + 1}</button>`).join('')}
+    </div>
+    <div class="grid2">
+      ${numField('romFlex', 'Beugung', '°', d.romFlex)}
+      ${numField('romExt', 'Streckdefizit', '°', d.romExt)}
+      ${numField('girth', 'Knieumfang', 'cm', d.girth, 'decimal')}
+    </div>
+    <p class="muted tiny">Winkel und Umfang nur eintragen, wenn gemessen (z. B. bei der Physio oder mit Maßband an derselben Stelle).</p>
+    <label class="lbl" for="kneeNote">Beschwerden / Verlauf</label>
+    <textarea id="kneeNote" rows="2" placeholder="z. B. Ziehen nach dem Radfahren, besser nach Aufwärmen">${esc(d.kneeNote || '')}</textarea>
+  </details>`;
 }
 
 function draw() {
@@ -116,6 +149,7 @@ function draw() {
       <summary>Warnzeichen (nur ankreuzen, wenn passiert)</summary>
       ${ALARMS.map((a) => `<label class="check"><input type="checkbox" data-alarm="${a.k}" ${d.alarms?.[a.k] ? 'checked' : ''}> ${a.label}</label>`).join('')}
     </details>
+    ${rehaDiary(d)}
   </section>
 
   <section class="card">
@@ -191,6 +225,8 @@ function readInputs(d) {
   const m = num($('#sleepM', root).value);
   d.sleepMin = h == null && m == null ? null : (h || 0) * 60 + (m || 0);
   d.note = $('#note', root).value.trim();
+  const kn = $('#kneeNote', root);
+  if (kn) d.kneeNote = kn.value.trim();
 }
 
 function bind() {
@@ -226,6 +262,19 @@ function bind() {
     const v = e.target.closest('button')?.dataset.v;
     if (v) update((d) => { d.painLoc = toggle(d.painLoc, v); });
   });
+  $('#rdiary', root).addEventListener('toggle', (e) => { diaryOpen = e.target.open; });
+  $('#when', root).addEventListener('click', (e) => {
+    const v = e.target.closest('button')?.dataset.v;
+    if (v) update((d) => { d.painWhen = toggle(d.painWhen, v); });
+  });
+  $('#mob', root).addEventListener('click', (e) => {
+    const v = e.target.closest('button')?.dataset.v;
+    if (v) update((d) => { d.mobility = d.mobility === v ? null : v; });
+  });
+  $('#cap', root).addEventListener('click', (e) => {
+    const v = e.target.closest('button')?.dataset.v;
+    if (v) update((d) => { d.loadCap = d.loadCap === Number(v) ? null : Number(v); });
+  });
   $('#act', root).addEventListener('click', (e) => {
     const v = e.target.closest('button')?.dataset.v;
     if (v) update((d) => { d.activities = toggle(d.activities, v); });
@@ -244,7 +293,7 @@ function bind() {
     if (cb.checked) toast('Warnzeichen gespeichert – bitte Arzt oder Physio kontaktieren');
   }));
 
-  for (const inp of [...$$('[data-num]', root), $('#sleepH', root), $('#sleepM', root), $('#note', root)]) {
+  for (const inp of [...$$('[data-num]', root), $('#sleepH', root), $('#sleepM', root), $('#note', root), $('#kneeNote', root)]) {
     inp.addEventListener('input', saveText);
   }
 }
