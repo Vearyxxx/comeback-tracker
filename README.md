@@ -10,11 +10,11 @@ Mobile Web-App (PWA) für Training, Knie, Erholung und Gewicht – auf Deutsch, 
 
 | Bereich | Inhalt |
 |---|---|
-| **Heute** | Übersicht „Auf einen Blick“: Fortschrittsringe (Training/Woche, Eiweiß, Schlaf), Kacheln (Ruhepuls, HRV, Schlaf, Schritte, kcal, aktive Minuten), Serien-Badges, letzte Workouts. Darunter der Tages-Check in < 60 s: Knie-Schmerz 0–10, Ort, Schwellung, Hinken, Warnzeichen, Aktivitäten, Notiz, Garmin-Werte. Morgen-Check für den Vortag. Automatisches Speichern. Ganz unten (und auf Essen): **„Tag an Claude schicken“** – Tageszusammenfassung als Text plus Essensfotos über das Teilen-Menü (oder nur Text kopieren). |
+| **Heute** | Übersicht „Auf einen Blick“: Fortschrittsringe (Training/Woche, Eiweiß, Schlaf), Kacheln (Ruhepuls, HRV, Schlaf, Schritte, kcal, aktive Minuten), Serien-Badges, letzte Workouts. Darunter der Tages-Check in < 60 s: Knie-Schmerz 0–10, Ort, Schwellung, Hinken, Warnzeichen, Aktivitäten, Notiz, Garmin-Werte. Befinden 1–5, Morgen-Check für den Vortag. Kacheln über „Anpassen“ wählbar und sortierbar. Automatisches Speichern. Ganz unten (und auf Essen): **„Tag an Claude schicken“** – Tageszusammenfassung als Text plus Essensfotos über das Teilen-Menü (oder nur Text kopieren). |
 | **Knie-Ampel** | Grün / Gelb / Rot aus dem Tages-Check + Morgen-Check. Ohne Morgen-Check „vorläufig“. Rot > 7 Tage → „Physio kontaktieren“. Warnzeichen → sofort „Arzt oder Physio kontaktieren“. |
 | **Training** | Vorlagen Kraft A, Kraft B, Indoorbike (bearbeitbar). Pro Satz kg, Wdh./Sek., Knie-Schmerz. Letzte Werte als Platzhalter. Steigerungsvorschlag nach 2 Einheiten oben + Ampel grün (max. 1× pro Übung und Woche). |
 | **Essen** | Mahlzeit per Foto und/oder Text. Optional schätzt Claude sofort Eiweiß, Kohlenhydrate, Fett und kcal (eigener API-Schlüssel nötig). Werte korrigierbar oder manuell. Fortschrittsringe für Eiweiß, Kohlenhydrate und Fett mit Zielbereich (änderbar), g Eiweiß pro kg. „Tageswerte eintragen“: ganzen Tag auf einmal – Claude-Antwort einfügen, Werte werden erkannt und gespeichert (ersetzen dann die Mahlzeiten-Summe). |
-| **Verlauf** | Ampel-Kalender, Diagramme 4/12 Wochen (Schmerz, Ruhepuls, HRV, Schlaf, Gewicht, Einheiten/Woche), Hinweis „heute leichter trainieren“. |
+| **Verlauf** | Performance-Dashboard: **Tagesform-Score** (0–100 aus HRV, Ruhepuls, Schlaf, Schlafqualität, Befinden, Body Battery, Knie – nur vorhandene Werte, mit Datengrundlage), **Performance Insights** (Ruhepuls-, HRV-, Schlaf-, Knie-Trend, Trainingskonstanz, Schlaf ↔ Befinden – jeweils mit n), Wochenübersicht, Vergleich 7/30/90 Tage, Monate & Quartale, Ampel-Kalender, Diagramme 4 Wochen bis 1 Jahr. |
 | **Phasen** | 5 Phasen mit bearbeitbaren Kriterien. Physio-Okay ist immer ein eigenes Häkchen. |
 | **Mehr** | Wochen-Check (Gewicht, Essensfotos), Physio-Bericht (Text + PDF), „Für Claude zusammenfassen“, „Nur Essen für Claude“ (1/2/4 Wochen, direkt kopiert), JSON-Backup/-Wiederherstellung, CSV-Export, Garmin-CSV-Import (experimentell). |
 
@@ -118,6 +118,8 @@ comeback-tracker/          (alles in einer Ebene, keine Unterordner)
 ├─ glance.js               „Auf einen Blick“ auf Heute (Ringe, Kacheln, Serien, Workouts)
 ├─ workouts.js             Trainingsarten (Kraft, Cardio, HIIT, Stretching), Liste mit Status, Sheet „Training starten“
 ├─ share.js                „Tag an Claude schicken“ (Text + Fotos teilen / kopieren)
+├─ insights.js             Tagesform-Score, Zeiträume, Performance Insights (reine Funktionen)
+├─ tests.html / tests.js   Tests der Berechnungen (im Browser öffnen, speichert nichts)
 ├─ db.js                   IndexedDB-Zugriff
 ├─ store.js                Daten im Speicher + Speichern
 ├─ logic.js                Ampel, Hinweise, Vorlagen, Phasen, Profil

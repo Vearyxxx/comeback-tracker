@@ -6,9 +6,10 @@ import {
   ampel, MORNING, ALARMS, alarmsOf, LOCATIONS, ACTIVITIES, redStreak, loadHints, THRESH,
 } from './logic.js';
 import { ampelCard, alertBox, hintBox } from './common.js';
-import { glanceHtml, animateGlance } from './glance.js';
+import { glanceHtml, animateGlance, openTileEditor } from './glance.js';
 import { openTrainingSheet } from './workouts.js';
 import { shareCardHtml, bindShare } from './share.js';
+import { MOODS } from './insights.js';
 
 let date;
 let root;
@@ -30,7 +31,9 @@ export function render(el, d) {
   bindShare(shareEl, date);
   glanceEl.addEventListener('click', (e) => {
     if (e.target.closest('[data-sheet]')) { openTrainingSheet(); return; }
-    if (e.target.closest('[data-goto]')) $('#garmin', root)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    if (e.target.closest('[data-tiles]')) { openTileEditor(() => drawGlance(true)); return; }
+    const go = e.target.closest('[data-goto]')?.dataset.goto;
+    if (go) $(`#${go}`, root)?.scrollIntoView({ behavior: 'smooth', block: go === 'garmin' ? 'start' : 'center' });
   });
 }
 
@@ -78,6 +81,13 @@ function draw() {
   </section>
 
   <div id="status"></div>
+
+  <section class="card">
+    <h3>Befinden <span class="muted small">wie fühlst du dich ${isToday ? 'heute' : 'an diesem Tag'}?</span></h3>
+    <div class="moods" id="mood" role="group" aria-label="Befinden">
+      ${MOODS.map((m) => `<button class="mood ${d.mood === m.v ? 'on' : ''}" data-v="${m.v}" aria-pressed="${d.mood === m.v}" aria-label="${m.label}"><span>${m.em}</span><small>${m.label}</small></button>`).join('')}
+    </div>
+  </section>
 
   <section class="card">
     <h3>Morgen-Check <span class="muted small">für ${esc(fmtDate(prev))}</span></h3>
@@ -199,6 +209,11 @@ function bind() {
     await saveDay(pd);
     draw();
     drawGlance(true);
+  });
+
+  $('#mood', root).addEventListener('click', (e) => {
+    const v = e.target.closest('button')?.dataset.v;
+    if (v != null) update((d) => { d.mood = d.mood === Number(v) ? null : Number(v); });
   });
 
   $('#pain', root).addEventListener('click', (e) => {

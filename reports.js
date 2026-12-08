@@ -13,6 +13,7 @@ import { currentPhase, criterionState } from './phases.js';
 import {
   dayTotals, mealsOf, hasFood, targetsOf, MACROS,
 } from './nutrition.js';
+import { formScore, moodLabel } from './insights.js';
 
 const rnd = (v) => (v == null ? '?' : Math.round(v));
 
@@ -179,6 +180,13 @@ export function daySummary(date, photoIds = []) {
   L.push(`Phase ${currentPhase().id} – ${currentPhase().name}`);
   L.push('');
 
+  // Befinden & Tagesform
+  const fsc = formScore(S.days, date);
+  const bf = [];
+  if (d.mood != null) bf.push(`Befinden ${d.mood}/5 (${moodLabel(d.mood)?.label || ''})`);
+  if (fsc.score != null) bf.push(`Tagesform ${fsc.score}/100 (aus ${fsc.parts.length} von 7 Werten: ${fsc.parts.map((p) => `${p.label} ${p.score}`).join(', ')})`);
+  if (bf.length) { L.push('BEFINDEN'); L.push(bf.join(' · ')); L.push(''); }
+
   // Knie
   L.push('KNIE');
   const a = ampel(S.days[date]);
@@ -261,7 +269,7 @@ export function claudeSummary(weeks) {
   L.push('PHASE');
   L.push(...phaseLines());
   L.push('');
-  L.push('LEGENDE: Ampel G/Y/R (? = vorläufig, Morgen-Check fehlt) · S = Knie-Schmerz abends 0–10 · M = Morgen-Check am Folgetag · RP = Ruhepuls · HRV ms · SS = Sleep Score · Schlaf h:mm · St = Stress · BB = Body Battery · Essen = Tagessumme Eiweiß/Kohlenhydrate/Fett (geschätzt, nur eingetragene Mahlzeiten). Fehlende Werte = nicht erfasst.');
+  L.push('LEGENDE: Ampel G/Y/R (? = vorläufig, Morgen-Check fehlt) · S = Knie-Schmerz abends 0–10 · M = Morgen-Check am Folgetag · RP = Ruhepuls · HRV ms · SS = Sleep Score · Schlaf h:mm · St = Stress · BB = Body Battery · Befinden 1–5 (eigene Angabe) · Form = Tagesform 0–100 (aus vorhandenen Werten berechnet) · Essen = Tagessumme Eiweiß/Kohlenhydrate/Fett (geschätzt, nur eingetragene Mahlzeiten). Fehlende Werte = nicht erfasst.');
   L.push('');
   L.push('TAGE');
   for (const date of P.dates) {
@@ -288,6 +296,9 @@ export function claudeSummary(weeks) {
     if (d.bodyBattery != null) g.push(`BB${d.bodyBattery}`);
     if (d.steps != null) g.push(`${d.steps} Schritte`);
     if (g.length) f.push(g.join(' '));
+    if (d.mood != null) f.push(`Befinden ${d.mood}/5`);
+    const fs = formScore(S.days, date).score;
+    if (fs != null) f.push(`Form ${fs}`);
     const nut = nutritionText(date);
     if (nut) f.push(`Essen: ${nut}`);
     if (d.note) f.push(`"${d.note.replace(/\s+/g, ' ')}"`);
@@ -432,13 +443,13 @@ function csv(rows) {
 }
 
 export function csvDays() {
-  const rows = [['Datum', 'Ampel', 'vorläufig', 'Knie-Schmerz', 'Ort', 'Schwellung', 'Hinken', 'Warnzeichen', 'Morgen-Check (Folgetag)', 'Aktivitäten', 'Ruhepuls', 'HRV', 'Sleep Score', 'Schlaf (min)', 'Stress', 'Body Battery', 'Schritte', 'Notiz']];
+  const rows = [['Datum', 'Ampel', 'vorläufig', 'Knie-Schmerz', 'Ort', 'Schwellung', 'Hinken', 'Warnzeichen', 'Morgen-Check (Folgetag)', 'Aktivitäten', 'Ruhepuls', 'HRV', 'Sleep Score', 'Schlaf (min)', 'Stress', 'Body Battery', 'Schritte', 'Befinden (1–5)', 'Tagesform (0–100)', 'Notiz']];
   for (const d of Object.values(S.days).sort((a, b) => (a.date < b.date ? -1 : 1))) {
     const a = ampel(d);
     const yn = (v) => (v === true ? 'ja' : v === false ? 'nein' : null);
     rows.push([d.date, a.color ? AMPEL_LABEL[a.color] : null, a.color ? (a.provisional ? 'ja' : 'nein') : null, d.pain, locText(d) || null,
       yn(d.swelling), yn(d.limp), alarmsOf(d).map((x) => x.label).join(', ') || null, d.morning ? morningLabel(d.morning) : null,
-      (d.activities || []).join(', ') || null, d.rhr, d.hrv, d.sleepScore, d.sleepMin, d.stress, d.bodyBattery, d.steps, d.note]);
+      (d.activities || []).join(', ') || null, d.rhr, d.hrv, d.sleepScore, d.sleepMin, d.stress, d.bodyBattery, d.steps, d.mood, formScore(S.days, d.date).score, d.note]);
   }
   return csv(rows);
 }

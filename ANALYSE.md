@@ -1,0 +1,56 @@
+# Comeback-Tracker – Technische Analyse & Fahrplan
+
+Stand: 08.12.2026 · Grundlage für die Weiterentwicklung in 10 Phasen.
+
+## 1. Architektur (Ist-Zustand)
+
+| Schicht | Dateien | Bewertung |
+|---|---|---|
+| Speicher | `db.js` (IndexedDB v2, 8 Stores), `store.js` (alles beim Start in den Speicher `S`) | Einfach und schnell bei kleinen Datenmengen. Fotos liegen als Blob separat. |
+| Fachlogik | `logic.js` (Ampel, Hinweise, Phasen), `progress.js` (Steigerung), `nutrition.js` (Summen, Ziele, Parser) | Reine Funktionen, gut testbar – bisher ohne Tests. |
+| Ansichten | `today`, `glance`, `training`, `workouts`, `nutrition`, `dashboard`, `phases`, `week`, `more`, `share` | Pro Route ein frischer Container, Hash-Router in `app.js`. |
+| Ausgabe | `reports.js` (Physio, Claude, CSV, JSON, Garmin-CSV), `charts.js` (SVG ohne Bibliothek) | Funktioniert offline, keine Abhängigkeiten. |
+| Offline | `sw.js` (stale-while-revalidate, Cache `comeback-vN`) | Nach jedem Update `VERSION` hochzählen und neue Dateien in `ASSETS`. |
+
+Keine externen Abhängigkeiten, kein Build-Schritt, flache Ordnerstruktur (GitHub-Web-Upload).
+
+## 2. Gefundene Schwachstellen
+
+| # | Schwachstelle | Risiko | Phase |
+|---|---|---|---|
+| 1 | `replaceAll()` (Backup wiederherstellen) löscht erst alle Stores und schreibt dann neu – ohne Transaktion. Bricht der Import mittendrin ab, sind Daten weg. | **hoch** | 9 |
+| 2 | Import prüft nur `app === 'comeback-tracker'`, keine Struktur-/Typprüfung, keine Prüfsumme. Beschädigte Backups werden erst beim Schreiben bemerkt. | hoch | 9 |
+| 3 | `lastBackup` wird beim Erzeugen des Backups gesetzt, auch wenn der Download abgebrochen wird. | mittel | 9 |
+| 4 | API-Schlüssel liegt im Klartext in IndexedDB und wird direkt aus dem Browser verwendet (`anthropic-dangerous-direct-browser-access`). Jedes Skript auf derselben Origin könnte ihn lesen. | mittel | 9 |
+| 5 | Keine automatisierten Tests für Ampel, Steigerung, Summen, Parser. | mittel | 9 |
+| 6 | Ausgangswerte (`BASELINE`) sind fest im Code und veralten. | mittel | 2 (persönliche gleitende Basis) |
+| 7 | Gelöschte Einträge (Mahlzeit, Training) sind sofort endgültig weg – kein Papierkorb. | mittel | 9 |
+| 8 | Alle Daten werden beim Start komplett geladen. Bei mehreren Jahren mit vielen Fotos unkritisch (Fotos werden nicht geladen), Tages-/Trainingsdaten bleiben klein. | niedrig | – |
+| 9 | `charts.js` kennt nur eine Linie pro Diagramm; keine Tooltips. | niedrig | 8 |
+| 10 | Kein subjektives Befinden erfasst – nötig für Tagesform-Score und Insights. | – | 2 |
+
+## 3. Technische Grenzen (ehrlich dokumentiert)
+
+- **Apple Health**: Es gibt **keine Web-Schnittstelle**. HealthKit ist nur für native iOS-Apps verfügbar. Möglich: Import der Datei „Export.zip“ aus der Health-App (Profil → Alle Gesundheitsdaten exportieren) oder ein Kurzbefehl (Shortcuts), der Werte als Text/CSV übergibt.
+- **Garmin Connect**: Die offizielle Health-API ist nur für freigegebene Geschäftspartner zugänglich (Antrag, Server mit OAuth). Für eine private PWA ohne Server **nicht umsetzbar**. Möglich: CSV-Exporte aus Garmin Connect (Web) – bereits vorhanden, wird erweitert.
+- **API-Schlüssel**: Ein im Browser verwendeter Schlüssel ist nie ganz geschützt. Sichere Alternative wäre ein eigener Proxy-Server (z. B. Cloudflare Worker), der den Schlüssel hält. Das braucht ein Konto und Einrichtung durch dich – wird in Phase 9 als Option vorbereitet, nicht stillschweigend eingeführt.
+- **Verschlüsselte Backups**: Mit der Web Crypto API (AES-GCM, Schlüssel aus Passwort via PBKDF2) offline möglich. Geht das Passwort verloren, ist das Backup nicht wiederherstellbar.
+
+## 4. Fahrplan
+
+| Phase | Inhalt | Status |
+|---|---|---|
+| 1 | Analyse (dieses Dokument) | ✅ |
+| 2 | Tagesform-Score, Performance Insights, Wochen-/Monats-/Quartalsübersicht, Vergleich 7/30/90 Tage, anpassbare Kacheln, Befinden-Eingabe, Tests | ✅ |
+| 3 | Knie-Rehatagebuch (Beweglichkeit, Belastbarkeit, genauere Lokalisation, Physio-Termine & Rückmeldungen, Verlaufsanalyse) | offen |
+| 4 | Trainingssystem (eigene Übungen, Beschreibungen, Pausen, Volumen, Bestleistungen, Übungshistorie) | offen |
+| 5 | Ernährung (Lebensmittel, Favoriten, Ballaststoffe, Trinkmenge, Durchschnitte, Unsicherheit) | offen |
+| 6 | Imports (Apple-Health-Export, Garmin-CSV erweitert, Herkunft manuell/importiert, keine Duplikate) | offen |
+| 7 | Kalender (Monat/Woche, alle Einträge pro Tag) | offen |
+| 8 | Design & Bedienung | offen |
+| 9 | Datensicherheit (sicherer Import, Validierung, Verschlüsselung, Papierkorb, Tests) | offen |
+| 10 | Gesamttest | offen |
+
+## 5. Tests
+
+`tests.html` im Browser öffnen (lokal: <http://localhost:8080/tests.html>). Die Tests laufen gegen die echten Module, schreiben **keine** Daten und zeigen grün/rot pro Prüfung.

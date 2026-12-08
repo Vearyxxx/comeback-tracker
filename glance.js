@@ -2,7 +2,9 @@
 // Kennzahlen-Kacheln und letzte Workouts (oder ein Empty State).
 // Es werden nur echte Einträge angezeigt – fehlende Werte erscheinen als „–“.
 
-import { S } from './store.js';
+import { S, setMeta } from './store.js';
+import { openSheet } from './common.js';
+import { formScore, scoreBand, MOODS } from './insights.js';
 import { esc, isoDate, addDays, weekStart, fmtNum } from './utils.js';
 import { ampel, BASELINE, GOALS, loadHints } from './logic.js';
 import { sessionsDesc } from './progress.js';
@@ -20,7 +22,68 @@ const P = {
   steps: '<path d="M8.5 3C6.8 3 6 5 6 7.5S7 12 8.5 12 11 10 11 7.5 10.2 3 8.5 3zM6.5 14.5h4V17a2 2 0 0 1-4 0zM15.5 7c-1.7 0-2.5 2-2.5 4.5s1 4.5 2.5 4.5 2.5-2 2.5-4.5S17.2 7 15.5 7zM13.5 18.5h4V20a2 2 0 0 1-4 0z"/>',
   flame: '<path d="M12 22c3.9 0 7-2.9 7-6.8 0-3.7-2.6-5.6-3.8-8.7-1 1.8-2.2 2.8-3.7 3 .2-2.6-.4-5.2-1.8-7.5C6.8 5.1 5 8.8 5 15.2 5 19.1 8.1 22 12 22z"/>',
   timer: '<circle cx="12" cy="13.5" r="7.5"/><path d="M12 9.5v4l2.5 2M9.5 2.5h5"/>',
+  bolt: '<path d="M13 2 4.5 13.5H11L10 22l8.5-11.5H12z"/>',
+  battery: '<rect x="3" y="7" width="16" height="10" rx="2"/><path d="M22 11v2M7 10v4M11 10v4"/>',
+  knee: '<path d="M9 2v7c0 2 1 3 3 3.5S15 14 15 16v6M9 12c-1.5 1-2 2.5-2 4v6"/>',
+  smile: '<circle cx="12" cy="12" r="9"/><path d="M8.5 14.5c1 1.3 2.1 2 3.5 2s2.5-.7 3.5-2M9 9.5h.01M15 9.5h.01"/>',
+  scale: '<rect x="3" y="3" width="18" height="18" rx="4"/><path d="M8.5 9a5 5 0 0 1 7 0L12 12z"/>',
 };
+
+// ---------- Kacheln „Auf einen Blick“ (anpassbar) ----------
+export const TILE_DEFS = [
+  ['form', 'Tagesform'], ['rhr', 'Ruhepuls'], ['hrv', 'HRV'], ['sleep', 'Schlaf'], ['sleepScore', 'Sleep Score'],
+  ['steps', 'Schritte'], ['bodyBattery', 'Body Battery'], ['stress', 'Stress'], ['knee', 'Knie-Schmerz'], ['mood', 'Befinden'],
+  ['kcal', 'Gegessen (kcal)'], ['protein', 'Eiweiß'], ['mins', 'Aktive Minuten'], ['weight', 'Gewicht'],
+];
+const DEFAULT_TILES = ['form', 'rhr', 'hrv', 'sleep', 'steps', 'kcal', 'mins'];
+export function tileOrder() {
+  const t = S.meta.glanceTiles;
+  return Array.isArray(t) ? t.filter((id) => TILE_DEFS.some(([k]) => k === id)) : DEFAULT_TILES;
+}
+
+/** Dialog: Kacheln an/aus und Reihenfolge. onSave wird nach dem Speichern aufgerufen. */
+export function openTileEditor(onSave) {
+  let order = tileOrder();
+  const label = (id) => TILE_DEFS.find(([k]) => k === id)?.[1] || id;
+  const html = () => `
+    <p class="muted small">Häkchen = sichtbar. Mit ↑ ↓ sortieren.</p>
+    <ul class="tile-ed">${[...order, ...TILE_DEFS.map(([k]) => k).filter((k) => !order.includes(k))].map((id) => {
+    const on = order.includes(id);
+    const i = order.indexOf(id);
+    return `<li class="${on ? '' : 'off'}">
+        <label class="check"><input type="checkbox" data-t="${id}" ${on ? 'checked' : ''}> ${esc(label(id))}</label>
+        ${on ? `<button class="x" data-up="${id}" ${i === 0 ? 'disabled' : ''} aria-label="${esc(label(id))} nach oben">↑</button>
+        <button class="x" data-down="${id}" ${i === order.length - 1 ? 'disabled' : ''} aria-label="${esc(label(id))} nach unten">↓</button>` : ''}
+      </li>`;
+  }).join('')}</ul>
+    <div class="row wrap gap-top"><button class="btn" data-save>Speichern</button><button class="btn ghost" data-reset>Standard</button></div>`;
+  openSheet({
+    title: 'Kacheln anpassen',
+    html: html(),
+    bind: (body, close) => {
+      body.addEventListener('click', async (e) => {
+        const t = e.target;
+        const move = (id, dir) => { const i = order.indexOf(id); const j = i + dir; if (j < 0 || j >= order.length) return; [order[i], order[j]] = [order[j], order[i]]; };
+        if (t.dataset.up) move(t.dataset.up, -1);
+        else if (t.dataset.down) move(t.dataset.down, 1);
+        else if (t.dataset.reset != null) order = [...DEFAULT_TILES];
+        else if (t.dataset.save != null) {
+          await setMeta('glanceTiles', order);
+          close();
+          onSave?.();
+          return;
+        } else return;
+        body.innerHTML = html();
+      });
+      body.addEventListener('change', (e) => {
+        const id = e.target.dataset.t;
+        if (!id) return;
+        order = e.target.checked ? [...order, id] : order.filter((x) => x !== id);
+        body.innerHTML = html();
+      });
+    },
+  });
+}
 const svg = (name) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${P[name]}</svg>`;
 
 const sessMinutes = (s) => (s.kind === 'cardio' ? s.cardio?.minutes : s.duration) ?? null;
@@ -66,9 +129,9 @@ export function ring({ color, value, goal, valHtml, label, sub, sheet = false })
   </${sheet ? 'button' : 'div'}>`;
 }
 
-function tile({ cls, icon, label, value, unit = '', sub = '', subCls = '', href }) {
+function tile({ cls, icon, label, value, unit = '', sub = '', subCls = '', href, goto = 'garmin' }) {
   const empty = value == null;
-  const tag = href ? `a href="${href}"` : 'button type="button" data-goto="garmin"';
+  const tag = href ? `a href="${href}"` : `button type="button" data-goto="${goto}"`;
   return `<${tag} class="tile ${cls} ${empty ? 'empty' : ''}" aria-label="${esc(label)}: ${empty ? 'nicht erfasst – eintragen' : `${String(value).replace(/<[^>]+>/g, '')} ${unit}`}">
     <div class="tile-h"><span class="tile-i">${svg(icon)}</span>${esc(label)}</div>
     <div class="tile-v">${empty ? '–' : `${value}${unit ? `<small>${unit}</small>` : ''}`}</div>
@@ -173,14 +236,28 @@ export function glanceHtml() {
     </div>
   </section>
 
-  <h2 class="section-title rise d2">Auf einen Blick</h2>
+  <h2 class="section-title rise d2">Auf einen Blick <button type="button" class="link small" data-tiles aria-haspopup="dialog">Anpassen</button></h2>
   <div class="tiles rise d2">
-    ${tile({ cls: 'heart', icon: 'heart', label: 'Ruhepuls', value: d.rhr, unit: 'bpm', ...rhr })}
-    ${tile({ cls: 'hrv', icon: 'wave', label: 'HRV', value: d.hrv, unit: 'ms', ...hrv })}
-    ${tile({ cls: 'sleep', icon: 'moon', label: 'Schlaf', value: sleepVal, unit: 'h', sub: d.sleepScore != null ? `Sleep Score ${d.sleepScore}` : 'letzte Nacht' })}
-    ${tile({ cls: 'steps', icon: 'steps', label: 'Schritte', value: d.steps != null ? fmtNum(d.steps, 0) : null, sub: 'heute' })}
-    ${tile({ cls: 'kcal', icon: 'flame', label: 'Gegessen', value: tot.kcal != null ? fmtNum(Math.round(tot.kcal), 0) : null, unit: 'kcal', sub: tot.fromDay ? 'Tageswerte · geschätzt' : `${tot.counted} ${tot.counted === 1 ? 'Mahlzeit' : 'Mahlzeiten'} · geschätzt`, href: '#/essen' })}
-    ${tile({ cls: 'mins', icon: 'timer', label: 'Aktive Minuten', value: weekMins, unit: 'min', sub: 'diese Woche (eingetragen)', href: '#/training' })}
+    ${tileOrder().map((id) => {
+    const fs = id === 'form' ? formScore(S.days, today) : null;
+    const T = {
+      form: () => tile({ cls: 'form', icon: 'bolt', label: 'Tagesform', value: fs.score, unit: '/100', sub: fs.score != null ? `${scoreBand(fs.score).label} · ${fs.parts.length}/7 Werte` : `${fs.parts.length} von mind. 3 Werten`, href: '#/verlauf' }),
+      rhr: () => tile({ cls: 'heart', icon: 'heart', label: 'Ruhepuls', value: d.rhr, unit: 'bpm', ...rhr }),
+      hrv: () => tile({ cls: 'hrv', icon: 'wave', label: 'HRV', value: d.hrv, unit: 'ms', ...hrv }),
+      sleep: () => tile({ cls: 'sleep', icon: 'moon', label: 'Schlaf', value: sleepVal, unit: 'h', sub: d.sleepScore != null ? `Sleep Score ${d.sleepScore}` : 'letzte Nacht' }),
+      sleepScore: () => tile({ cls: 'sleep', icon: 'moon', label: 'Sleep Score', value: d.sleepScore, sub: 'Garmin' }),
+      steps: () => tile({ cls: 'steps', icon: 'steps', label: 'Schritte', value: d.steps != null ? fmtNum(d.steps, 0) : null, sub: 'heute' }),
+      bodyBattery: () => tile({ cls: 'hrv', icon: 'battery', label: 'Body Battery', value: d.bodyBattery, sub: 'Erholung' }),
+      stress: () => tile({ cls: 'heart', icon: 'wave', label: 'Stress', value: d.stress, sub: 'Garmin' }),
+      knee: () => tile({ cls: 'knee', icon: 'knee', label: 'Knie-Schmerz', value: d.pain, unit: '/10', sub: a.color ? `Ampel ${({ green: 'grün', yellow: 'gelb', red: 'rot' })[a.color]}${a.provisional ? ' (vorläufig)' : ''}` : '', goto: 'pain' }),
+      mood: () => tile({ cls: 'steps', icon: 'smile', label: 'Befinden', value: d.mood != null ? `${MOODS[d.mood - 1].em}` : null, sub: d.mood != null ? MOODS[d.mood - 1].label : '', goto: 'mood' }),
+      kcal: () => tile({ cls: 'kcal', icon: 'flame', label: 'Gegessen', value: tot.kcal != null ? fmtNum(Math.round(tot.kcal), 0) : null, unit: 'kcal', sub: tot.fromDay ? 'Tageswerte · geschätzt' : `${tot.counted} ${tot.counted === 1 ? 'Mahlzeit' : 'Mahlzeiten'} · geschätzt`, href: '#/essen' }),
+      protein: () => tile({ cls: 'hrv', icon: 'flame', label: 'Eiweiß', value: tot.protein != null ? Math.round(tot.protein) : null, unit: 'g', sub: pGoal ? `Ziel ${pGoal} g` : 'geschätzt', href: '#/essen' }),
+      mins: () => tile({ cls: 'mins', icon: 'timer', label: 'Aktive Minuten', value: weekMins, unit: 'min', sub: 'diese Woche (eingetragen)', href: '#/training' }),
+      weight: () => tile({ cls: 'mins', icon: 'scale', label: 'Gewicht', value: kg != null ? fmtNum(kg, 1) : null, unit: 'kg', sub: 'letzter Wochen-Check', href: '#/woche' }),
+    };
+    return T[id]?.() || '';
+  }).join('')}
   </div>
 
   ${all.length ? `

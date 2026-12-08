@@ -5,6 +5,7 @@ import { S, saveTemplates } from './store.js';
 import { esc, isoDate, addDays, weekStart, fmtDate, toast } from './utils.js';
 import { GOALS } from './logic.js';
 import { sessionsDesc } from './progress.js';
+import { openSheet } from './common.js';
 
 // ---------- Icons ----------
 const P = {
@@ -187,56 +188,10 @@ export function bindWorkoutList(el) {
 
 // ---------- Bottom-Sheet „Training starten“ ----------
 export function openTrainingSheet() {
-  if (document.querySelector('.sheet-wrap')) return;
-  const prevFocus = document.activeElement;
-  const wrap = document.createElement('div');
-  wrap.className = 'sheet-wrap';
-  wrap.innerHTML = `
-    <div class="sheet-bg" data-close></div>
-    <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="sheetT">
-      <div class="sheet-grab" aria-hidden="true"></div>
-      <div class="sheet-head"><h2 id="sheetT">Training starten</h2><button class="x" data-close aria-label="Schließen">×</button></div>
-      <div class="sheet-body">${workoutListHtml()}</div>
-    </div>`;
-  document.body.append(wrap);
-  document.body.classList.add('noscroll');
-  bindWorkoutList(wrap.querySelector('.sheet-body'));
-
-  const close = () => {
-    window.removeEventListener('hashchange', close);
-    document.removeEventListener('keydown', onKey);
-    wrap.classList.add('closing');
-    document.body.classList.remove('noscroll');
-    setTimeout(() => wrap.remove(), 180);
-    if (prevFocus?.isConnected) prevFocus.focus();
-  };
-  const onKey = (e) => {
-    if (e.key === 'Escape') { close(); return; }
-    if (e.key !== 'Tab') return; // Fokus im Dialog halten
-    const f = [...wrap.querySelectorAll('button, a[href], input, summary')].filter((x) => x.offsetParent !== null);
-    if (!f.length) return;
-    if (e.shiftKey && document.activeElement === f[0]) { e.preventDefault(); f.at(-1).focus(); }
-    else if (!e.shiftKey && document.activeElement === f.at(-1)) { e.preventDefault(); f[0].focus(); }
-  };
-  wrap.addEventListener('click', (e) => { if (e.target.closest('[data-close]')) close(); });
-  window.addEventListener('hashchange', close);
-  document.addEventListener('keydown', onKey);
-  // Zum Schließen nach unten wischen
-  const sheet = wrap.querySelector('.sheet');
-  let y0 = null;
-  sheet.querySelector('.sheet-grab').parentElement.addEventListener('touchstart', (e) => {
-    if (sheet.querySelector('.sheet-body').scrollTop <= 0) y0 = e.touches[0].clientY;
-  }, { passive: true });
-  sheet.addEventListener('touchmove', (e) => {
-    if (y0 == null) return;
-    const dy = e.touches[0].clientY - y0;
-    if (dy > 0) sheet.style.transform = `translateY(${dy}px)`;
-  }, { passive: true });
-  sheet.addEventListener('touchend', (e) => {
-    if (y0 == null) return;
-    const dy = e.changedTouches[0].clientY - y0;
-    y0 = null;
-    if (dy > 110) close(); else sheet.style.transform = '';
+  openSheet({
+    title: 'Training starten',
+    html: workoutListHtml(),
+    bind: (body) => bindWorkoutList(body),
+    focus: '.wk-main, #wkName, [data-close]',
   });
-  requestAnimationFrame(() => wrap.querySelector('.wk-main, #wkName, [data-close]')?.focus({ preventScroll: true }));
 }
