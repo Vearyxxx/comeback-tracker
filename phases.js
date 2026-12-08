@@ -3,7 +3,7 @@
 import { S, setMeta } from './store.js';
 import { $, $$, esc, isoDate, fmtDate, toast } from './utils.js';
 import { green3w } from './logic.js';
-import { DISCLAIMER } from './common.js';
+import { DISCLAIMER, ask } from './common.js';
 
 let root;
 let editing = null; // Phasen-ID im Bearbeiten-Modus
@@ -126,7 +126,7 @@ function bind() {
         await persist();
       } else if (b.hasAttribute('data-next')) {
         if (!phaseReady(p)) return;
-        if (!confirm(`Phase ${p.id + 1} starten? (Mit der Physio abgesprochen?)`)) return;
+        if (!await ask({ title: `Phase ${p.id + 1} starten?`, text: 'Bitte nur nach Absprache mit Physio oder Ärztin/Arzt.\nDie App erteilt keine medizinische Freigabe.', ok: 'Phase starten' })) return;
         p.completedAt = isoDate();
         const next = P.phases.find((x) => x.id === p.id + 1);
         if (next) next.startedAt = isoDate();

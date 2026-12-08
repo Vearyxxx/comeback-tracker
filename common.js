@@ -31,6 +31,69 @@ export function hintBox(title, lines) {
 }
 
 /**
+ * Eigener Bestätigungs-Dialog statt window.confirm/alert/prompt:
+ * passt zum Design, funktioniert auch über einem offenen Bottom-Sheet,
+ * Escape / Hintergrund = Abbrechen, Fokus bleibt im Dialog.
+ * ask({title, text, ok, cancel, danger}) → Promise<boolean>
+ * askText({title, text, label, value, ok}) → Promise<string|null>
+ * info({title, text}) → Promise<void> (nur „OK“)
+ */
+function dialog({ title, text = '', ok = 'OK', cancel = 'Abbrechen', danger = false, input = null }) {
+  return new Promise((resolve) => {
+    const prevFocus = document.activeElement;
+    const wrap = document.createElement('div');
+    wrap.className = 'dlg-wrap';
+    const lines = String(text).split('\n').filter(Boolean).map((l) => `<p>${esc(l)}</p>`).join('');
+    wrap.innerHTML = `
+      <div class="dlg-bg"></div>
+      <div class="dlg" role="alertdialog" aria-modal="true" aria-labelledby="dlgT" aria-describedby="dlgD">
+        <h3 id="dlgT">${esc(title)}</h3>
+        <div id="dlgD" class="dlg-text">${lines}</div>
+        ${input ? `<label class="dlg-field"><span>${esc(input.label || '')}</span><input id="dlgIn" type="text" enterkeyhint="done" autocomplete="off" value="${esc(input.value || '')}"></label>` : ''}
+        <div class="dlg-btns">
+          ${cancel ? `<button class="btn ghost" data-v="0">${esc(cancel)}</button>` : ''}
+          <button class="btn ${danger ? 'danger solid' : ''}" data-v="1">${esc(ok)}</button>
+        </div>
+      </div>`;
+    document.body.append(wrap);
+    const inp = wrap.querySelector('#dlgIn');
+    const done = (v) => {
+      document.removeEventListener('keydown', onKey, true);
+      window.removeEventListener('hashchange', onHash);
+      wrap.classList.add('closing');
+      setTimeout(() => wrap.remove(), 150);
+      if (prevFocus?.isConnected) prevFocus.focus();
+      if (input) resolve(v ? inp.value.trim() : null); else resolve(!!v);
+    };
+    const onHash = () => done(false);
+    // Capture-Phase: Escape/Tab gehören dem Dialog, nicht dem Sheet darunter
+    const onKey = (e) => {
+      if (e.key === 'Escape') { e.preventDefault(); e.stopImmediatePropagation(); done(false); return; }
+      if (e.key === 'Enter' && e.target === inp) { e.preventDefault(); done(true); return; }
+      if (e.key !== 'Tab') return;
+      e.stopImmediatePropagation();
+      const f = [...wrap.querySelectorAll('button, input')];
+      const i = f.indexOf(document.activeElement);
+      e.preventDefault();
+      f[(i + (e.shiftKey ? -1 : 1) + f.length) % f.length].focus();
+    };
+    wrap.addEventListener('click', (e) => {
+      const b = e.target.closest('[data-v]');
+      if (b) done(b.dataset.v === '1');
+      else if (e.target.classList.contains('dlg-bg')) done(false);
+    });
+    document.addEventListener('keydown', onKey, true);
+    window.addEventListener('hashchange', onHash);
+    if (inp) { inp.focus(); inp.select(); }
+    else wrap.querySelector(danger && cancel ? '[data-v="0"]' : '[data-v="1"]').focus();
+  });
+}
+
+export const ask = (o) => dialog(o);
+export const askText = (o) => dialog({ ok: 'Speichern', ...o, input: { label: o.label, value: o.value } });
+export const info = (o) => dialog({ ok: 'OK', ...o, cancel: null });
+
+/**
  * Bottom-Sheet (Dialog von unten): Fokus bleibt im Dialog, Escape / Hintergrund / nach unten wischen schließt,
  * Seitenwechsel schließt ebenfalls. bind(body, close) richtet die Inhalte ein. Gibt close zurück.
  */

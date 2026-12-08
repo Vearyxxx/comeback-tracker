@@ -227,7 +227,7 @@ export function bindWorkoutList(el) {
     }
     if (e.target.closest('#wkCreate')) {
       const name = el.querySelector('#wkName').value.trim();
-      if (!name) { toast('Bitte einen Namen eingeben'); el.querySelector('#wkName').focus(); return; }
+      if (!name) { toast('Bitte einen Namen eingeben', 'warn'); el.querySelector('#wkName').focus(); return; }
       createTemplate(name, newCat);
     }
   });

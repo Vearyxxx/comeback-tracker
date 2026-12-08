@@ -13,10 +13,11 @@
 
 import { S, saveDay, setMeta } from './store.js';
 import {
-  $, $$, esc, isoDate, addDays, fmtDate, fmtNum, avg, toast,
+  $, $$, esc, isoDate, addDays, fmtDate, fmtNum, avg, toast, busy,
 } from './utils.js';
 import { isZip, listZip, entryStream, entryText, forEachLine } from './zip.js';
 import { garminPreview } from './reports.js';
+import { ask } from './common.js';
 
 export const FIELDS = [
   { k: 'rhr', label: 'Ruhepuls', unit: 'bpm' },
@@ -563,13 +564,13 @@ function showPlan(result) {
   pending = planImport(S.days, S.sessions, result, { update: $('#upd', root).checked });
   const cols = result.columns ? `<p class="muted small">Erkannte Spalten: ${Object.entries(result.columns).filter(([k]) => k !== 'date').map(([k, h]) => `${esc(FIELDS.find((f) => f.k === k)?.label || k)} ← „${esc(h)}“`).join(', ') || 'keine'}</p>` : '';
   $('#prev', root).innerHTML = cols + previewHtml(pending);
-  $('#impGo', root)?.addEventListener('click', async () => {
+  $('#impGo', root)?.addEventListener('click', (e) => busy(e.currentTarget, async () => {
     const r = await applyImport(pending);
     pending = null;
     toast(`${r.values} Werte, ${r.acts} Aktivitäten übernommen`);
     draw();
     $('#prog', root).textContent = `Fertig: ${r.values} Werte und ${r.acts} Aktivitäten übernommen.`;
-  });
+  }));
 }
 
 function bind() {
@@ -607,7 +608,7 @@ function bind() {
     }
   });
   $('#rmImp', root)?.addEventListener('click', async () => {
-    if (!confirm('Alle importierten Werte und aufgezeichneten Aktivitäten entfernen? Deine eigenen Einträge bleiben erhalten.')) return;
+    if (!await ask({ title: 'Importierte Daten entfernen?', text: 'Alle importierten Werte und aufgezeichneten Aktivitäten werden entfernt.\nDeine eigenen Einträge bleiben erhalten.', ok: 'Entfernen', danger: true })) return;
     const n = await removeImported();
     toast(`${n} importierte Einträge entfernt`);
     draw();

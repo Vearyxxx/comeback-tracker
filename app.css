@@ -793,3 +793,93 @@ ul.plain li:last-child { border-bottom: 0; }
 .cd-sec p { margin: 4px 0; }
 .cd-row { display: flex; flex-direction: column; gap: 2px; width: 100%; text-align: left; padding: 8px 10px; margin-bottom: 6px; border: 0; border-radius: 12px; background: var(--fill); color: var(--text); font: inherit; cursor: pointer; }
 @media (min-width: 700px) { .cal.big .cal-d { min-height: 72px; font-size: 15px; } .cal.big .cal-dots .mk { width: 9px; height: 9px; } }
+/* ======================= Phase 8: Design & Bedienung ======================= */
+/* Ladezustand beim Start (bis die lokale Datenbank geöffnet ist) */
+.boot { padding-top: 6px; }
+.skel { border-radius: 20px; margin-bottom: 14px; background: linear-gradient(100deg, var(--card) 30%, var(--card2) 50%, var(--card) 70%); background-size: 300% 100%; animation: skel 1.4s ease-in-out infinite; }
+.skel-h { height: 26px; width: 45%; border-radius: 10px; }
+.skel-card { height: 118px; }
+.skel-card.short { height: 72px; }
+@keyframes skel { from { background-position: 100% 0; } to { background-position: 0 0; } }
+
+/* Dezenter Übergang beim Wechsel der Ansicht */
+.view-enter { animation: view-in .2s ease-out both; }
+@keyframes view-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+
+/* Rückmeldungen: Erfolg / Hinweis / Fehler */
+.toast.t-warn { background: var(--yellow); color: #111; }
+.toast.t-error { background: var(--red); color: #fff; }
+.toast.t-warn::before { content: "⚠️ "; }
+.toast.t-error::before { content: "⛔ "; }
+
+/* Lade-Zustand in Buttons */
+.btn.is-busy, .chip.is-busy { pointer-events: none; opacity: .75; }
+.is-busy::before { content: ""; width: 16px; height: 16px; flex: none; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: spin .7s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+
+/* Bestätigungs-Dialog (ersetzt Browser-Popups, liegt auch über Bottom-Sheets) */
+.dlg-wrap { position: fixed; inset: 0; z-index: 70; display: flex; align-items: center; justify-content: center; padding: 20px; padding-bottom: calc(20px + env(safe-area-inset-bottom)); }
+.dlg-bg { position: absolute; inset: 0; background: rgba(0, 0, 0, .6); backdrop-filter: blur(4px); -webkit-backdrop-filter: blur(4px); animation: fade .15s ease both; }
+.dlg {
+  position: relative; width: 100%; max-width: 380px; padding: 20px; border-radius: 22px;
+  background: var(--card); border: 1.5px solid rgba(255, 46, 136, .45); box-shadow: 0 20px 50px rgba(0, 0, 0, .5);
+  animation: dlg-in .2s cubic-bezier(.2, .9, .25, 1) both;
+}
+.dlg h3 { font-size: 19px; margin: 0 0 6px; }
+.dlg-text p { margin: 4px 0; color: var(--muted); font-size: 15px; }
+.dlg-field { display: block; margin-top: 12px; }
+.dlg-field span { display: block; font-size: 12px; font-weight: 600; color: var(--muted); margin-bottom: 6px; text-transform: uppercase; letter-spacing: .04em; }
+.dlg-btns { display: flex; gap: 10px; margin-top: 18px; }
+.dlg-btns .btn { flex: 1; min-height: 48px; font-size: 16px; padding: 0 10px; }
+.btn.danger.solid { background: var(--red); color: #fff; }
+.dlg-wrap.closing .dlg, .dlg-wrap.closing .dlg-bg { opacity: 0; transition: opacity .15s ease; }
+@keyframes dlg-in { from { opacity: 0; transform: scale(.94); } to { opacity: 1; transform: none; } }
+
+/* Diagramme: Werte antippen, ziehen oder mit Pfeiltasten durchgehen */
+svg.chart-i { touch-action: pan-y; cursor: crosshair; -webkit-user-select: none; user-select: none; }
+svg.chart-i:focus-visible { outline: 2px solid var(--blue); outline-offset: 4px; border-radius: 8px; }
+.ctip { pointer-events: none; }
+.ctip-l { stroke: var(--muted); stroke-width: 1; stroke-dasharray: 3 3; }
+.ctip-c { fill: var(--card); stroke: var(--accent); stroke-width: 2.5; }
+.ctip-b { fill: var(--text); filter: drop-shadow(0 2px 6px rgba(0, 0, 0, .35)); }
+.ctip-t { fill: var(--bg); font-size: 11px; font-weight: 700; font-family: inherit; }
+.chart svg .ctip path, .chart svg path[fill^="url"] { filter: none; }
+
+/* Touch: kein Doppeltipp-Zoom-Verzug, ausreichend große Ziele (mind. 44 px) */
+a, button, summary, label, .chip, .sc, input, select, textarea { touch-action: manipulation; }
+.btn.sm { min-height: 44px; }
+.chip { min-height: 44px; }
+.x { width: 44px; min-width: 44px; height: 44px; }
+.btn, .chip, .link, summary { -webkit-user-select: none; user-select: none; }
+/* iOS zoomt bei Schrift unter 16 px ins Eingabefeld – deshalb 16 px */
+.date-inline { font-size: 16px; }
+.item-vals input { font-size: 16px; padding: 6px 4px; }
+@media (max-width: 380px) { .item-vals input { font-size: 16px; padding: 5px 2px; } }
+
+/* Hover nur auf Geräten mit Maus / Trackpad (iPad mit Tastatur, Desktop) */
+@media (hover: hover) and (pointer: fine) {
+  .btn:hover { filter: brightness(1.08); }
+  .btn.ghost:hover, .chip:not(.on):hover { background: var(--seg-on); }
+  .card.linkcard:hover { box-shadow: var(--shadow), var(--glow); }
+  .tabbar a:hover { color: var(--text); }
+}
+
+/* iPad & breite Bildschirme: mehr Platz, Sheets als mittiger Dialog, Tableiste zentriert */
+@media (min-width: 768px) {
+  .view { max-width: 780px; padding-left: 24px; padding-right: 24px; }
+  .topbar h1 { font-size: 19px; }
+  .tabbar { justify-content: center; }
+  .tabbar a { flex: 0 1 120px; font-size: 11px; }
+  .card { padding: 20px; }
+  .sheet {
+    inset: 0; margin: auto; height: fit-content; max-height: 82vh; max-width: 600px;
+    border-radius: 26px; border: 1.5px solid rgba(255, 46, 136, .5); box-shadow: 0 24px 60px rgba(0, 0, 0, .5);
+    padding-bottom: 18px; animation: dlg-in .22s cubic-bezier(.2, .9, .25, 1) both;
+  }
+  .sheet-grab { visibility: hidden; height: 2px; }
+  .sheet-wrap.closing .sheet { transform: none; opacity: 0; transition: opacity .16s ease; }
+  .toast { bottom: calc(96px + env(safe-area-inset-bottom)); }
+}
+@media (min-width: 1100px) {
+  .view { max-width: 860px; }
+}

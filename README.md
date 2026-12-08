@@ -19,6 +19,7 @@ Mobile Web-App (PWA) für Training, Knie, Erholung und Gewicht – auf Deutsch, 
 | **Reha** | Knie-Verlauf (Schmerz mit Ø 7 Tage und Trend, Ort, Situationen, Beweglichkeit, Belastbarkeit, Umfang, Winkel), Reaktion am Morgen nach Aktivitäten, Physio-Termine mit Rückmeldungen, Übungen, Einschränkungen und *Freigaben laut Physio* (getrennt von der automatischen Ampel), Phasen-Fortschritt. |
 | **Phasen** | 5 Phasen mit bearbeitbaren Kriterien (über Reha erreichbar). Physio-Okay ist immer ein eigenes Häkchen. |
 | **Mehr** | Wochen-Check (Gewicht, Essensfotos), Physio-Bericht (Text + PDF), „Für Claude zusammenfassen“, „Nur Essen für Claude“ (1/2/4 Wochen, direkt kopiert), JSON-Backup/-Wiederherstellung, CSV-Export, **Gesundheitsdaten importieren** (Apple Health, Garmin, CSV). |
+| **Bedienung** | Ladeanzeige beim Start, dezente Übergänge zwischen Ansichten (aus bei „Bewegung reduzieren“). Eigene Bestätigungsdialoge statt Browser-Popups (auch über offenen Fenstern; Escape/Hintergrund = Abbrechen). Rückmeldungen farbig: Erfolg, Hinweis, Fehler. Fehler in einer Ansicht zeigen eine Karte mit „Neu laden“ – gespeicherte Daten bleiben unberührt. Diagramme: Punkt antippen oder mit dem Finger entlangziehen zeigt Datum und Wert (am Rechner auch Maus und Pfeiltasten). Bedienelemente mind. 44 px, Eingaben in 16 px (kein Zoom-Sprung auf dem iPhone). Auf dem iPad breitere Ansicht und Fenster als mittige Dialoge. |
 
 ## Lokal starten (am PC)
 

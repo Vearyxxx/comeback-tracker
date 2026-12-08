@@ -1,9 +1,9 @@
 // Service Worker: macht die App offline nutzbar.
 // Strategie "stale-while-revalidate": sofort aus dem Cache, im Hintergrund aktualisieren.
-// Nach einem Update siehst du die neue Version beim übernächsten Öffnen.
-// Für ein sofortiges, sauberes Update: VERSION erhöhen.
+// Nach einem Update siehst du die neue Version beim Ã¼bernÃ¤chsten Ã–ffnen.
+// FÃ¼r ein sofortiges, sauberes Update: VERSION erhÃ¶hen.
 
-const VERSION = 'v15';
+const VERSION = 'v16';
 const CACHE = `comeback-${VERSION}`;
 const ASSETS = [
   './',
@@ -63,7 +63,7 @@ self.addEventListener('fetch', (e) => {
   e.respondWith(
     caches.open(CACHE).then(async (cache) => {
       const cached = await cache.match(req, { ignoreSearch: true });
-      // Seitenaufrufe (mode "navigate") dürfen nicht mit Optionen neu gebaut werden → über die URL laden
+      // Seitenaufrufe (mode "navigate") dÃ¼rfen nicht mit Optionen neu gebaut werden â†’ Ã¼ber die URL laden
       const network = fetch(req.mode === 'navigate' ? req.url : req, { cache: 'no-cache' })
         .then((res) => { if (res.ok) cache.put(req, res.clone()); return res; })
         .catch(() => null);

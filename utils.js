@@ -79,12 +79,39 @@ export function debounce(fn, ms = 400) {
 }
 
 let toastTimer;
-export function toast(msg) {
+/**
+ * Kurze Rückmeldung unten am Bildschirm. type: 'ok' (Standard), 'error', 'info'.
+ * VoiceOver liest sie über role="status" vor, ohne den Fokus zu verschieben.
+ */
+export function toast(msg, type = 'ok') {
   const el = $('#toast');
+  if (!el) return;
   el.textContent = msg;
+  el.className = `toast t-${type}`;
+  el.setAttribute('role', type === 'error' ? 'alert' : 'status');
   el.hidden = false;
+  // Animation bei schnell aufeinanderfolgenden Meldungen neu starten
+  el.style.animation = 'none'; void el.offsetWidth; el.style.animation = '';
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => { el.hidden = true; }, 2200);
+  toastTimer = setTimeout(() => { el.hidden = true; }, type === 'error' ? 4000 : 2400);
+}
+
+/**
+ * Lade-Zustand für Buttons bei längeren Aktionen (Export, Import, Sicherung):
+ * Button wird gesperrt und zeigt einen Spinner, bis die Aktion fertig ist.
+ */
+export async function busy(btn, fn) {
+  if (!btn || btn.disabled) return;
+  btn.disabled = true;
+  btn.classList.add('is-busy');
+  btn.setAttribute('aria-busy', 'true');
+  try {
+    return await fn();
+  } finally {
+    btn.disabled = false;
+    btn.classList.remove('is-busy');
+    btn.removeAttribute('aria-busy');
+  }
 }
 
 export async function copyText(text) {

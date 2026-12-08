@@ -2,12 +2,12 @@
 
 import { S, setMeta } from './store.js';
 import {
-  $, esc, isoDate, download, copyText, toast, fmtDate, daysBetween,
+  $, esc, isoDate, download, copyText, toast, fmtDate, daysBetween, busy,
 } from './utils.js';
 import {
   physioReport, claudeSummary, nutritionSummary, exportJson, importJson, csvDays, csvTraining, csvWeights, csvNutrition, csvPhysio,
 } from './reports.js';
-import { DISCLAIMER } from './common.js';
+import { DISCLAIMER, ask, info } from './common.js';
 
 let root;
 
@@ -127,12 +127,12 @@ function bind() {
     copyText(text);
   }));
 
-  $('#exportJson', root).addEventListener('click', async () => {
+  $('#exportJson', root).addEventListener('click', (e) => busy(e.currentTarget, async () => {
     const json = await exportJson($('#withPhotos', root).checked);
     download(`comeback-backup-${isoDate()}.json`, json, 'application/json');
     toast('Backup erstellt');
     draw();
-  });
+  }));
   root.querySelectorAll('[data-csv]').forEach((b) => b.addEventListener('click', () => {
     const k = b.dataset.csv;
     const content = { tage: csvDays, training: csvTraining, gewicht: csvWeights, ernaehrung: csvNutrition, physio: csvPhysio }[k]();
@@ -141,13 +141,14 @@ function bind() {
   $('#importJson', root).addEventListener('change', async (e) => {
     const f = e.target.files[0];
     if (!f) return;
-    if (!confirm('Backup wiederherstellen? Alle aktuellen Daten auf diesem Gerät werden ersetzt.')) { e.target.value = ''; return; }
+    if (!await ask({ title: 'Backup wiederherstellen?', text: 'Alle aktuellen Daten auf diesem Gerät werden durch das Backup ersetzt.\nTipp: Vorher ein aktuelles Backup herunterladen.', ok: 'Wiederherstellen', danger: true })) { e.target.value = ''; return; }
     try {
       await importJson(await f.text());
       toast('Backup wiederhergestellt');
       location.hash = '#/heute';
     } catch (err) {
-      alert(`Import fehlgeschlagen: ${err.message}`);
+      e.target.value = '';
+      await info({ title: 'Import fehlgeschlagen', text: `${err.message}\nDeine bisherigen Daten wurden nicht verändert.` });
     }
   });
 

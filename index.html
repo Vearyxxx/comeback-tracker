@@ -27,7 +27,14 @@
 <body>
   <header class="topbar"><h1 id="title">Comeback</h1></header>
 
-  <main id="view" class="view"></main>
+  <main id="view" class="view">
+    <div class="boot" role="status" aria-label="Daten werden geladen">
+      <div class="skel skel-h"></div>
+      <div class="skel skel-card"></div>
+      <div class="skel skel-card short"></div>
+      <div class="skel skel-card"></div>
+    </div>
+  </main>
 
   <nav class="tabbar">
     <a href="#/heute" data-tab="heute">
@@ -51,7 +58,7 @@
   </nav>
 
   <div id="print" class="print-only"></div>
-  <div id="toast" class="toast" hidden></div>
+  <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
 
   <script type="module" src="app.js"></script>
 </body>

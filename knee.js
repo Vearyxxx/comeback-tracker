@@ -8,7 +8,7 @@ import {
 import {
   ampel, LOCATIONS, CAPACITY, PHYSIO_TYPES, alarmsOf, mobilityLabel,
 } from './logic.js';
-import { ampelCard, openSheet, DISCLAIMER } from './common.js';
+import { ampelCard, openSheet, ask, DISCLAIMER } from './common.js';
 import { currentPhase, criterionState, phaseReady } from './phases.js';
 import { lineChart } from './charts.js';
 
@@ -285,7 +285,7 @@ export function openPhysio(entry, opts = {}) {
     bind(body, close) {
       $('#pSave', body).addEventListener('click', async () => {
         const date = $('#pDate', body).value;
-        if (!date) { toast('Bitte ein Datum wählen'); return; }
+        if (!date) { toast('Bitte ein Datum wählen', 'warn'); return; }
         const out = { ...(entry?.id != null ? { id: entry.id } : {}), date, type: $('#pType', body).value };
         const time = $('#pTime', body).value;
         if (time) out.time = time;
@@ -300,7 +300,7 @@ export function openPhysio(entry, opts = {}) {
         opts.onSave?.();
       });
       $('#pDel', body)?.addEventListener('click', async () => {
-        if (!confirm('Diesen Physio-Eintrag löschen? Das lässt sich nicht rückgängig machen.')) return;
+        if (!await ask({ title: 'Physio-Eintrag löschen?', text: 'Das lässt sich nicht rückgängig machen.', ok: 'Löschen', danger: true })) return;
         await deletePhysio(entry.id);
         toast('Gelöscht');
         close();

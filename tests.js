@@ -5,7 +5,8 @@ import { ampel, loadHints, green3w, ADVICE } from './logic.js';
 import {
   kneeStats, rolling, painTrend, activityReactions, phaseProgress, nextAppointment, physioNotes,
 } from './knee.js';
-import { DISCLAIMER } from './common.js';
+import { DISCLAIMER, ask, askText } from './common.js';
+import { lineChart, barChart } from './charts.js';
 import {
   setVolume, sessionVolume, sessionSets, exerciseHistory, personalBests, newBests, cardioStats, weekAgg, weekCompare, exerciseIndex,
 } from './trainstats.js';
@@ -398,6 +399,32 @@ section('Trainingskalender');
   eq('vorgemerkter Physio-Termin aus „nächster Termin“', dayInfo('2026-12-15', data).markers, ['physio']);
   const sum = periodSummary(['2026-12-05', '2026-12-06', '2026-12-07', '2026-12-08', '2026-12-09'].map((d) => dayInfo(d, data)));
   eq('Zusammenfassung', [sum.kraft, sum.cardio, sum.trainingDays, sum.minutes, sum.rehaDays, sum.physio, sum.actDays, sum.restMarked, sum.restImplicit], [1, 1, 1, 80, 2, 1, 2, 1, 1]);
+}
+
+section('Diagramme & Dialoge');
+{
+  const svg = lineChart({ labels: ['2026-12-01', '2026-12-02', '2026-12-03', '2026-12-04'], values: [80, null, 81.5, 82], fmt: (v) => v.toFixed(1) });
+  const pts = JSON.parse(new DOMParser().parseFromString(svg, 'image/svg+xml').documentElement.getAttribute('data-pts'));
+  eq('Antipp-Werte nur für vorhandene Werte (Lücke bleibt leer)', pts.map((p) => p[2].split(': ')[1]), ['80.0', '81.5', '82.0']);
+  ok('Diagramm hat Kurzbeschreibung für VoiceOver', /aria-label="3 Werte, kleinster 80.0, größter 82.0/.test(svg));
+  const bars = barChart({ labels: ['a', 'b', 'c'], values: [0, 5, null] });
+  eq('Balken: leere/0-Werte ohne Antipp-Wert', JSON.parse(new DOMParser().parseFromString(bars, 'image/svg+xml').documentElement.getAttribute('data-pts')).length, 1);
+  eq('keine Werte → Hinweis statt leerem Diagramm', lineChart({ labels: ['a'], values: [null] }).includes('Keine Werte'), true);
+
+  const p1 = ask({ title: 'Test?', ok: 'Ja' });
+  document.querySelector('.dlg [data-v="1"]').click();
+  eq('Dialog: OK → true', await p1, true);
+  await new Promise((r) => setTimeout(r, 200));
+  const p2 = ask({ title: 'Test?', danger: true });
+  document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+  eq('Dialog: Escape → false (Abbrechen)', await p2, false);
+  await new Promise((r) => setTimeout(r, 200));
+  const p3 = askText({ title: 'Name', value: 'Alt' });
+  document.getElementById('dlgIn').value = '  Neu ';
+  document.querySelector('.dlg [data-v="1"]').click();
+  eq('Texteingabe wird getrimmt übernommen', await p3, 'Neu');
+  await new Promise((r) => setTimeout(r, 200));
+  ok('Dialog wird danach entfernt', !document.querySelector('.dlg-wrap'));
 }
 
 // ---------- Ausgabe ----------

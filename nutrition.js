@@ -7,6 +7,7 @@ import {
   $, $$, esc, isoDate, addDays, fmtDate, fmtNum, num, toast, resizeImage,
 } from './utils.js';
 import { estimateMeal } from './ai.js';
+import { ask, askText } from './common.js';
 import { ring, animateGlance } from './glance.js';
 import { shareCardHtml, bindShare } from './share.js';
 import {
@@ -533,7 +534,7 @@ async function addMeals(files, desc) {
       const photoId = await addPhoto({ date, blob: await resizeImage(f), added: new Date().toISOString() });
       created.push(await saveMeal({ date, time: date === isoDate() ? time : '', type: mealType, desc, photoId }));
     } catch {
-      toast('Ein Foto konnte nicht gelesen werden');
+      toast('Ein Foto konnte nicht gelesen werden', 'error');
     }
   }
   toast(created.length > 1 ? `${created.length} Mahlzeiten gespeichert` : 'Mahlzeit gespeichert');
@@ -554,7 +555,7 @@ function keepEdit(card, m) {
 
 async function addBuiltMeal() {
   const items = draftItems.filter((it) => it.name || IKEYS.some(([k]) => it[k] != null));
-  if (!items.length) { toast('Bitte mindestens ein Lebensmittel eintragen'); return; }
+  if (!items.length) { toast('Bitte mindestens ein Lebensmittel eintragen', 'warn'); return; }
   const vals = totalsFromItems(items);
   const time = new Date().toTimeString().slice(0, 5);
   await saveMeal({
@@ -594,7 +595,7 @@ function bind() {
     $('#bAddRow', root).addEventListener('click', () => { draftItems.push({ name: '', grams: null }); builderOpen = true; draw(); });
     $('#bAddFood', root)?.addEventListener('click', () => {
       const f = foodsList()[Number($('#bFood', root).value)];
-      if (!f) { toast('Bitte ein Lebensmittel wählen'); return; }
+      if (!f) { toast('Bitte ein Lebensmittel wählen', 'warn'); return; }
       const g = num($('#bGrams', root).value) || f.defGrams || 100;
       draftItems.push({ name: f.name, grams: g, amount: `${g} g`, ...fromPer100(f.per100, g) });
       builderOpen = true;
@@ -619,7 +620,7 @@ function bind() {
   });
   $('#mtext', root).addEventListener('click', () => {
     const desc = $('#mdesc', root).value.trim();
-    if (!desc) { toast('Bitte kurz beschreiben, was du gegessen hast'); return; }
+    if (!desc) { toast('Bitte kurz beschreiben, was du gegessen hast', 'warn'); return; }
     addMeals([], desc);
   });
 
@@ -646,9 +647,9 @@ function bind() {
       else if (act === 'ecancel') { editing = null; editItems = null; await reloadMeal(m.id); draw(); }
       else if (act === 'iadd') { keepEdit(card, m); editItems.push({ name: '', grams: null }); draw(); }
       else if (act === 'fav') {
-        const name = prompt('Name des Favoriten', m.desc?.slice(0, 40) || m.type || 'Mahlzeit');
+        const name = await askText({ title: 'Als Favorit speichern', label: 'Name des Favoriten', value: m.desc?.slice(0, 40) || m.type || 'Mahlzeit' });
         if (name == null) return;
-        await saveFavorite(m, name.trim());
+        await saveFavorite(m, name || m.type || 'Mahlzeit');
         toast('⭐ Als Favorit gespeichert');
         draw();
       } else if (act === 'esave') {
@@ -675,7 +676,7 @@ function bind() {
         toast('Gespeichert');
         draw();
       } else if (act === 'del') {
-        if (!confirm('Diese Mahlzeit samt Foto löschen?')) return;
+        if (!await ask({ title: 'Mahlzeit löschen?', text: 'Die Mahlzeit wird samt Foto gelöscht.', ok: 'Löschen', danger: true })) return;
         await deleteMeal(m);
         draw();
       } else if (act === 'zoom') {
@@ -690,14 +691,14 @@ function bind() {
 
   $('#aisave', root).addEventListener('click', async () => {
     const key = $('#aikey', root).value.trim();
-    if (key && !key.startsWith('sk-ant-')) { toast('Das sieht nicht nach einem Anthropic-Schlüssel aus (sk-ant-…)'); return; }
+    if (key && !key.startsWith('sk-ant-')) { toast('Das sieht nicht nach einem Anthropic-Schlüssel aus (sk-ant-…)', 'warn'); return; }
     if (key) await setMeta('aiKey', key);
     await setMeta('aiEnabled', $('#aion', root).checked);
     toast('Einstellung gespeichert');
     draw();
   });
   $('#aidel', root)?.addEventListener('click', async () => {
-    if (!confirm('API-Schlüssel von diesem Gerät entfernen?')) return;
+    if (!await ask({ title: 'API-Schlüssel entfernen?', text: 'Der Schlüssel wird von diesem Gerät gelöscht. Die KI-Schätzung ist danach aus.', ok: 'Entfernen', danger: true })) return;
     await setMeta('aiKey', null);
     draw();
   });
@@ -745,7 +746,7 @@ function bind() {
   };
   const saveDay = async (vals, source) => {
     const has = DQ.some((k) => vals[k] != null);
-    if (!has) { toast('Bitte mindestens einen Wert eintragen'); return; }
+    if (!has) { toast('Bitte mindestens einen Wert eintragen', 'warn'); return; }
     if (vals.kcal == null && (vals.protein != null || vals.carbs != null || vals.fat != null)) {
       vals.kcal = Math.round((vals.protein || 0) * 4 + (vals.carbs || 0) * 4 + (vals.fat || 0) * 9);
     }
@@ -774,11 +775,11 @@ function bind() {
     $('#cpaste', root).value = text;
     const p = fill(text);
     if (p) await saveDay(fromFields(), 'claude');
-    else toast('In der Zwischenablage wurden keine Nährwerte gefunden');
+    else toast('In der Zwischenablage wurden keine Nährwerte gefunden', 'warn');
   });
   $('#dsave', root).addEventListener('click', () => saveDay(fromFields(), $('#cpaste', root).value.trim() ? 'claude' : 'manuell'));
   $('#ddel', root)?.addEventListener('click', async () => {
-    if (!confirm('Tageswerte für diesen Tag löschen? Danach zählt wieder die Summe der Mahlzeiten.')) return;
+    if (!await ask({ title: 'Tageswerte löschen?', text: 'Danach zählt wieder die Summe der Mahlzeiten.', ok: 'Löschen', danger: true })) return;
     await deleteMeal(dayEntry(date));
     toast('Tageswerte gelöscht');
     draw();

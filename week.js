@@ -1,6 +1,7 @@
 // Wochen-Check: Gewicht (1× pro Woche, morgens). Essensfotos liegen jetzt im Bereich „Essen“.
 
 import { S, saveWeek } from './store.js';
+import { ask } from './common.js';
 import {
   $, $$, esc, isoDate, addDays, weekStart, fmtDate, fmtNum, num, toast, isoWeekNo,
 } from './utils.js';
@@ -54,13 +55,13 @@ function bind() {
   $$('[data-nav]', root).forEach((b) => b.addEventListener('click', () => { week = addDays(week, Number(b.dataset.nav)); draw(); }));
   $('#wsave', root).addEventListener('click', async () => {
     const kg = num($('#wkg', root).value);
-    if (kg == null || kg < 30 || kg > 150) { toast('Bitte ein gültiges Gewicht eingeben'); return; }
+    if (kg == null || kg < 30 || kg > 150) { toast('Bitte ein gültiges Gewicht eingeben', 'warn'); return; }
     await saveWeek({ week, weight: kg, date: $('#wdate', root).value || week });
     toast('Gewicht gespeichert');
     draw();
   });
   $('#wdel', root)?.addEventListener('click', async () => {
-    if (!confirm('Gewicht dieser Woche löschen?')) return;
+    if (!await ask({ title: 'Gewicht dieser Woche löschen?', ok: 'Löschen', danger: true })) return;
     await saveWeek({ week, weight: null });
     draw();
   });

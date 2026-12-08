@@ -1,7 +1,7 @@
 // Einstieg: Daten laden, Router, Service Worker.
 
 import { loadAll } from './store.js';
-import { $, $$ } from './utils.js';
+import { $, $$, esc, toast } from './utils.js';
 import * as today from './today.js';
 import * as training from './training.js';
 import * as dashboard from './dashboard.js';
@@ -53,24 +53,52 @@ function route() {
 
   // frischer Container pro Ansicht, damit keine alten Event-Listener hängen bleiben
   const el = document.createElement('div');
+  // dezenter Übergang nur beim Wechsel der Ansicht, nicht beim Neuzeichnen derselben Seite
+  if (path !== lastPath) el.className = 'view-enter';
   $('#view').replaceChildren(el);
   try {
-    fn(el, m);
+    const res = fn(el, m);
+    if (res && typeof res.then === 'function') res.catch((err) => showViewError(el, err));
   } catch (err) {
-    console.error(err);
-    el.innerHTML = `<section class="card alert">Fehler beim Anzeigen: ${err.message}</section>`;
+    showViewError(el, err);
   }
   const tabOf = (p) => p?.split('/')[0];
   if (tabOf(path) !== tabOf(lastPath) || !['heute', 'essen'].includes(tabOf(path))) window.scrollTo(0, 0);
   lastPath = path;
 }
 
+/** Verständliche Fehlerkarte statt leerer Seite; Daten bleiben unberührt. */
+function showViewError(el, err) {
+  console.error(err);
+  el.innerHTML = `<section class="card alert" role="alert">
+    <h3>Diese Ansicht konnte nicht angezeigt werden</h3>
+    <p class="small">Deine gespeicherten Daten sind davon nicht betroffen.</p>
+    <p class="small muted">Technischer Hinweis: ${esc(err?.message || String(err))}</p>
+    <div class="row wrap gap-top">
+      <button class="btn sm" data-reload>Neu laden</button>
+      <a class="btn sm ghost" href="#/heute">Zu „Heute“</a>
+    </div>
+  </section>`;
+  el.querySelector('[data-reload]').onclick = () => location.reload();
+}
+
+// Fehler außerhalb des Seitenaufbaus (z. B. nach dem Speichern) nicht still verschlucken
+let lastErrToast = 0;
+function onGlobalError(err) {
+  console.error(err);
+  if (Date.now() - lastErrToast < 4000) return;
+  lastErrToast = Date.now();
+  toast('Etwas ist schiefgelaufen. Bitte erneut versuchen.', 'error');
+}
+
 async function init() {
+  window.addEventListener('error', (e) => onGlobalError(e.error || e.message));
+  window.addEventListener('unhandledrejection', (e) => onGlobalError(e.reason));
   try {
     await loadAll();
     applyCustomCats();
   } catch (err) {
-    $('#view').innerHTML = `<section class="card alert">Die lokale Datenbank konnte nicht geöffnet werden (${err.message}). Im privaten Modus von Safari funktioniert das nicht.</section>`;
+    $('#view').innerHTML = `<section class="card alert" role="alert"><h3>Daten konnten nicht geöffnet werden</h3><p class="small">Die lokale Datenbank ließ sich nicht öffnen (${esc(err.message)}). Im privaten Modus von Safari funktioniert das nicht. Bitte die App normal öffnen und neu laden.</p><button class="btn sm gap-top" onclick="location.reload()">Neu laden</button></section>`;
     return;
   }
   navigator.storage?.persist?.().catch(() => {});
@@ -94,6 +122,8 @@ function watchA11y() {
       if (b.getAttribute('aria-pressed') !== String(on)) b.setAttribute('aria-pressed', on);
       if (b.classList.contains('sc') && !b.hasAttribute('aria-label')) b.setAttribute('aria-label', `Knie-Schmerz ${b.textContent.trim()} von 10`);
     }
+    // iPhone/iPad: Zahlenfelder öffnen die Zahlentastatur statt der vollen Tastatur
+    for (const i of document.querySelectorAll('input[type=number]:not([inputmode])')) i.setAttribute('inputmode', 'decimal');
   };
   new MutationObserver(sync).observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['class'] });
   sync();

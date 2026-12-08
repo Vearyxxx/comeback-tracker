@@ -9,7 +9,7 @@ import {
 import {
   sessionsDesc, lastEntry, entrySummary, cardioSummary, targetText, valueKey, suggestionFor, allSuggestions,
 } from './progress.js';
-import { DISCLAIMER } from './common.js';
+import { DISCLAIMER, ask } from './common.js';
 import {
   workoutListHtml, bindWorkoutList, actCard, catOf, CATS, CAT_ORDER, baseOf, applyCustomCats, BUILTIN_CATS, DOW,
 } from './workouts.js';
@@ -275,8 +275,8 @@ function bindEditor() {
     }, 30000);
   }
   $('#usetime', root)?.addEventListener('click', () => { setDuration(elapsedMin()); toast(`Dauer: ${elapsedMin()} min`); });
-  $('#cancel', root).addEventListener('click', () => {
-    if (dirty && draft.id == null && !confirm('Training verwerfen? Eingetragene Werte gehen verloren.')) return;
+  $('#cancel', root).addEventListener('click', async () => {
+    if (dirty && draft.id == null && !await ask({ title: 'Training verwerfen?', text: 'Eingetragene Werte gehen verloren.', ok: 'Verwerfen', cancel: 'Weiter eintragen', danger: true })) return;
     dirty = false;
     history.length > 1 ? history.back() : (location.hash = '#/training');
   });
@@ -343,7 +343,7 @@ function bindEditor() {
 
   $('#save', root).addEventListener('click', save);
   $('#del', root)?.addEventListener('click', async () => {
-    if (!confirm('Diese Einheit wirklich löschen?')) return;
+    if (!await ask({ title: 'Einheit löschen?', text: 'Diese Trainingseinheit wird endgültig gelöscht.', ok: 'Löschen', danger: true })) return;
     await deleteSession(draft.id);
     toast('Einheit gelöscht');
     location.hash = '#/training';
@@ -358,9 +358,9 @@ async function save() {
       e.sets = e.sets.filter((x) => Object.values(x).some((v) => v != null));
     }
     s.exercises = s.exercises.filter((e) => e.sets.length);
-    if (!s.exercises.length) { toast('Noch kein Satz eingetragen'); return; }
+    if (!s.exercises.length) { toast('Noch kein Satz eingetragen', 'warn'); return; }
   } else if (Object.entries(s.cardio).every(([k, v]) => k === 'mode' || k === 'intervals' || v == null)) {
-    toast('Bitte mindestens die Dauer eintragen');
+    toast('Bitte mindestens die Dauer eintragen', 'warn');
     return;
   }
   s.note = (s.note || '').trim();
@@ -515,12 +515,12 @@ function bindTemplates() {
           e.photoId = id;
           toast('Bild hinzugefügt – Speichern nicht vergessen');
         } catch (err) {
-          toast(`Bild konnte nicht gelesen werden (${err.message})`);
+          toast(`Bild konnte nicht gelesen werden (${err.message})`, 'error');
         }
         drawTemplates();
       }
     });
-    card.addEventListener('click', (ev) => {
+    card.addEventListener('click', async (ev) => {
       const b = ev.target.closest('button');
       if (!b) return;
       const row = b.closest('.exrow');
@@ -532,7 +532,7 @@ function bindTemplates() {
         return;
       }
       if (b.hasAttribute('data-tdel')) {
-        if (!confirm(`Training „${t.name}“ löschen? Gespeicherte Einheiten bleiben erhalten.`)) return;
+        if (!await ask({ title: `Training „${t.name}“ löschen?`, text: 'Gespeicherte Einheiten bleiben erhalten. Die Änderung gilt erst nach „Speichern“.', ok: 'Löschen', danger: true })) return;
         tdraft.splice(Number(card.dataset.t), 1);
       } else if (b.hasAttribute('data-edel')) {
         t.exercises.splice(ei, 1);
@@ -559,17 +559,17 @@ function bindTemplates() {
   }));
   $('#ncAdd', root).addEventListener('click', () => {
     const label = $('#ncName', root).value.trim();
-    if (!label) { toast('Bitte einen Namen eingeben'); $('#ncName', root).focus(); return; }
+    if (!label) { toast('Bitte einen Namen eingeben', 'warn'); $('#ncName', root).focus(); return; }
     if (Object.values(CATS).some((c) => c.label.toLowerCase() === label.toLowerCase())) { toast('Diese Kategorie gibt es schon'); return; }
     tcats.push({ id: `c-${Date.now().toString(36)}`, label, base: $('#ncBase', root).value });
     applyCustomCats(tcats);
     drawTemplates();
     toast(`„${label}“ angelegt – jetzt unten ein Training dafür hinzufügen`);
   });
-  $$('[data-catdel]', root).forEach((b) => b.addEventListener('click', () => {
+  $$('[data-catdel]', root).forEach((b) => b.addEventListener('click', async () => {
     const c = tcats[Number(b.dataset.catdel)];
     const used = tdraft.filter((t) => t.cat === c.id).length;
-    if (!confirm(`Kategorie „${c.label}“ löschen?${used ? ` ${used} Training(s) werden zu „${CATS[c.base].label}“.` : ''} Gespeicherte Einheiten bleiben erhalten.`)) return;
+    if (!await ask({ title: `Kategorie „${c.label}“ löschen?`, text: `${used ? `${used} Training(s) werden zu „${CATS[c.base].label}“.\n` : ''}Gespeicherte Einheiten bleiben erhalten.`, ok: 'Löschen', danger: true })) return;
     tdraft.forEach((t) => { if (t.cat === c.id) t.cat = c.base; });
     tcats.splice(Number(b.dataset.catdel), 1);
     applyCustomCats(tcats);
