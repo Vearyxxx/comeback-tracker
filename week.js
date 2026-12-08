@@ -35,8 +35,8 @@ function draw() {
     <h3>Gewicht</h3>
     <p class="muted small">1× pro Woche, morgens nach dem Aufstehen. Ziel: stabil 64–66 kg.</p>
     <div class="grid2">
-      <div class="field"><label>kg</label><input id="wkg" inputmode="decimal" value="${w?.weight != null ? fmtNum(w.weight, 1) : ''}" placeholder="z. B. 64,5"></div>
-      <div class="field"><label>gemessen am</label><input id="wdate" type="date" value="${w?.date || (isCurrent ? isoDate() : week)}" min="${week}" max="${weekEnd}"></div>
+      <div class="field"><label for="wkg">kg</label><input id="wkg" inputmode="decimal" value="${w?.weight != null ? fmtNum(w.weight, 1) : ''}" placeholder="z. B. 64,5"></div>
+      <div class="field"><label for="wdate">gemessen am</label><input id="wdate" type="date" value="${w?.date || (isCurrent ? isoDate() : week)}" min="${week}" max="${weekEnd}"></div>
     </div>
     <button class="btn block" id="wsave">Gewicht speichern</button>
     ${w ? '<button class="link small" id="wdel">Eintrag löschen</button>' : ''}

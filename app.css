@@ -902,4 +902,26 @@ a, button, summary, label, .chip, .sc, input, select, textarea { touch-action: m
 .trash-btns { display: flex; gap: 6px; align-items: center; flex: none; }
 .keysafe { margin: 8px 0 12px; padding: 10px 12px; border-radius: 12px; background: var(--yellow-soft); }
 .keysafe summary { padding: 4px 0; }
-.keysafe ul.plain li { padding: 2px 0; }.bk-table th:first-child { text-align: left; }
+.keysafe ul.plain li { padding: 2px 0; }
+.bk-table th:first-child { text-align: left; }
+
+/* ======================= Phase 10: Kontrast im hellen Design =======================
+   Die Signalfarben bleiben für Ringe, Diagramme und Flächen; nur farbiger TEXT
+   bekommt dunklere Töne, damit er mindestens 4,5 : 1 erreicht (WCAG AA). */
+[data-theme="light"] {
+  --accent-strong: #c4104f;
+  --green-text: #17742f;
+  --t-orange: #a35400;
+  --t-coral: #c22f1c;
+  --t-red: #c4201a;
+  --t-blue: #006c96;
+  --t-protein: #0e6f82;
+  --t-yellow: #806400;
+}
+[data-theme="light"] :is(.btn.danger, .err, .bad-text, .dlg-err, .conf.niedrig b) { color: var(--t-red); }
+[data-theme="light"] :is(.tile-s.down, table.cmp .dl.down, .trend.worse, .band.low) { color: var(--t-coral); }
+[data-theme="light"] :is(.pill.f, .mac.f, .band.meh, .ins.warn b, .bk-status.due) { color: var(--t-orange); }
+[data-theme="light"] :is(.pill.p, .mac.p) { color: var(--t-protein); }
+[data-theme="light"] :is(.phase-chip, .badge.cool, .band.ok, .timer, .rest-t) { color: var(--t-blue); }
+[data-theme="light"] :is(.pill.b, .mac.b, .conf.hoch b) { color: var(--green-text); }
+[data-theme="light"] .conf.mittel b { color: var(--t-yellow); }

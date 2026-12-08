@@ -44,8 +44,8 @@ async function draw() {
   <section class="card">
     <h3>Darstellung</h3>
     <div class="seg" id="theme">
-      <button class="chip ${theme === 'dark' ? 'on' : ''}" data-theme="dark">🌙 Dunkel</button>
-      <button class="chip ${theme === 'light' ? 'on' : ''}" data-theme="light">☀️ Hell</button>
+      <button class="chip ${theme === 'dark' ? 'on' : ''}" data-set-theme="dark" aria-pressed="${theme === 'dark'}">🌙 Dunkel</button>
+      <button class="chip ${theme === 'light' ? 'on' : ''}" data-set-theme="light" aria-pressed="${theme === 'light'}">☀️ Hell</button>
     </div>
   </section>
 
@@ -102,7 +102,7 @@ async function draw() {
 
   <section class="card">
     <h3>Profil-Text für Claude</h3>
-    <textarea id="profile" rows="7">${esc(S.meta.profile || '')}</textarea>
+    <textarea id="profile" rows="7" aria-label="Profil-Text für Claude">${esc(S.meta.profile || '')}</textarea>
     <button class="btn ghost sm" id="saveProfile">Profil speichern</button>
   </section>
 
@@ -223,12 +223,12 @@ function outBox(text, id, printable) {
 
 function bind() {
   $('#theme', root).addEventListener('click', (e) => {
-    const t = e.target.closest('[data-theme]')?.dataset.theme;
+    const t = e.target.closest('[data-set-theme]')?.dataset.setTheme;
     if (!t) return;
     localStorage.setItem('theme', t);
     document.documentElement.dataset.theme = t;
     document.querySelector('meta[name=theme-color]').content = t === 'light' ? '#f2f2f7' : '#0a0b10';
-    root.querySelectorAll('#theme .chip').forEach((b) => b.classList.toggle('on', b.dataset.theme === t));
+    root.querySelectorAll('#theme .chip').forEach((b) => { b.classList.toggle('on', b.dataset.setTheme === t); b.setAttribute('aria-pressed', b.dataset.setTheme === t); });
   });
   $('#physio', root).addEventListener('click', () => {
     const text = physioReport();

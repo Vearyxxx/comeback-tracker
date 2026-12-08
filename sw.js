@@ -3,7 +3,7 @@
 // Nach einem Update siehst du die neue Version beim Ã¼bernÃ¤chsten Ã–ffnen.
 // FÃ¼r ein sofortiges, sauberes Update: VERSION erhÃ¶hen.
 
-const VERSION = 'v17';
+const VERSION = 'v18';
 const CACHE = `comeback-${VERSION}`;
 const ASSETS = [
   './',

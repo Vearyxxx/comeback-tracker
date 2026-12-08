@@ -178,6 +178,7 @@ comeback-tracker/          (alles in einer Ebene, keine Unterordner)
 ├─ knee.js                 Reha-Seite: Knie-Verlauf, Physio-Termine, Freigaben laut Physio
 ├─ insights.js             Tagesform-Score, Zeiträume, Performance Insights (reine Funktionen)
 ├─ tests.html / tests.js   Tests der Berechnungen (im Browser öffnen, speichert nichts)
+├─ TESTBERICHT.md          Ergebnis des Gesamttests (Abläufe, Leistung, Barrierefreiheit, Grenzen)
 ├─ db.js                   IndexedDB-Zugriff
 ├─ store.js                Daten im Speicher + Speichern
 ├─ logic.js                Ampel, Hinweise, Vorlagen, Phasen, Profil

@@ -497,7 +497,7 @@ function draw() {
     <div class="seg" id="range">${[[30, '30 Tage'], [90, '90 Tage'], [365, '1 Jahr'], [0, 'Alles']].map(([v, l]) => `<button class="chip ${range === v ? 'on' : ''}" data-r="${v}">${l}</button>`).join('')}</div>
     <label class="check gap-top"><input type="checkbox" id="upd" checked> Früher importierte Werte aktualisieren</label>
     <p class="muted small">Von dir eingetragene Werte werden nie überschrieben. Leere Felder werden gefüllt.</p>
-    <input type="file" id="impFile" accept=".zip,.xml,.csv,.json,application/zip,text/xml,text/csv,application/json">
+    <input type="file" id="impFile" aria-label="Export-Datei auswählen" accept=".zip,.xml,.csv,.json,application/zip,text/xml,text/csv,application/json">
     <div id="prog" class="small muted gap-top" aria-live="polite"></div>
     <div id="prev"></div>
   </section>
@@ -505,7 +505,7 @@ function draw() {
   <section class="card">
     <h3>CSV-Text einfügen <span class="muted small">z. B. aus einem Kurzbefehl</span></h3>
     <p class="muted small">Erste Zeile = Spaltennamen, z. B. <code>Datum;Ruhepuls;HRV;Schritte;Schlafdauer;VO2max;Aktive Minuten</code>, darunter eine Zeile pro Tag.</p>
-    <textarea id="csvText" rows="4" placeholder="Datum;Ruhepuls;Schritte&#10;2026-12-08;52;8400"></textarea>
+    <textarea id="csvText" rows="4" aria-label="CSV-Text einfügen" placeholder="Datum;Ruhepuls;Schritte&#10;2026-12-08;52;8400"></textarea>
     <button class="btn ghost sm" id="csvGo">Prüfen</button>
   </section>
 

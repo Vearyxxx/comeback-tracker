@@ -147,10 +147,10 @@ function exerciseCard(e, i) {
       <tbody>
         ${e.sets.map((s, j) => `<tr>
           <td class="muted">${j + 1}</td>
-          <td><input data-f="weight" data-j="${j}" inputmode="decimal" value="${s.weight ?? ''}" placeholder="${lastSets[j]?.weight ?? ''}"></td>
-          <td><input data-f="${key}" data-j="${j}" inputmode="numeric" value="${s[key] ?? ''}" placeholder="${lastSets[j]?.[key] ?? ''}"></td>
-          <td><select data-f="pain" data-j="${j}">${painOptions(s.pain)}</select></td>
-          <td><button class="x" data-del="${j}" aria-label="Satz löschen">×</button></td>
+          <td><input data-f="weight" data-j="${j}" inputmode="decimal" value="${s.weight ?? ''}" placeholder="${lastSets[j]?.weight ?? ''}" aria-label="${esc(e.name)}, Satz ${j + 1}: Gewicht in kg"></td>
+          <td><input data-f="${key}" data-j="${j}" inputmode="numeric" value="${s[key] ?? ''}" placeholder="${lastSets[j]?.[key] ?? ''}" aria-label="${esc(e.name)}, Satz ${j + 1}: ${key === 'secs' ? 'Sekunden' : 'Wiederholungen'}"></td>
+          <td><select data-f="pain" data-j="${j}" aria-label="${esc(e.name)}, Satz ${j + 1}: Knieschmerz">${painOptions(s.pain)}</select></td>
+          <td><button class="x" data-del="${j}" aria-label="Satz ${j + 1} löschen">×</button></td>
         </tr>`).join('')}
       </tbody>
     </table>

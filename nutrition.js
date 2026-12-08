@@ -306,7 +306,7 @@ async function draw() {
       <button class="btn ghost sm" data-nav="-1" aria-label="Vortag">‹</button>
       <div class="center grow">
         <div class="h2">${isToday ? 'Heute' : esc(fmtDate(date, { weekday: 'long' }))}</div>
-        <input type="date" id="d" value="${date}" max="${isoDate()}" class="date-inline">
+        <input type="date" id="d" value="${date}" max="${isoDate()}" class="date-inline" aria-label="Datum">
       </div>
       <button class="btn ghost sm" data-nav="1" ${isToday ? 'disabled' : ''} aria-label="Folgetag">›</button>
     </div>

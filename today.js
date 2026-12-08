@@ -121,7 +121,7 @@ function draw() {
       <button class="btn ghost sm" data-nav="-1" aria-label="Vortag">‹</button>
       <div class="center grow">
         <div class="h2">${isToday ? 'Heute' : esc(fmtDate(date, { weekday: 'long' }))}</div>
-        <input type="date" id="d" value="${date}" max="${isoDate()}" class="date-inline">
+        <input type="date" id="d" value="${date}" max="${isoDate()}" class="date-inline" aria-label="Datum">
       </div>
       <button class="btn ghost sm" data-nav="1" ${isToday ? 'disabled' : ''} aria-label="Folgetag">›</button>
     </div>
@@ -187,8 +187,8 @@ function draw() {
       ${numField('hrv', `HRV <span class="muted">(ms)</span>${srcTag(d, 'hrv')}`, '', d.hrv)}
       ${numField('sleepScore', `Sleep Score${srcTag(d, 'sleepScore')}`, '', d.sleepScore)}
       <div class="field"><label>Schlafdauer${srcTag(d, 'sleepMin')}</label>
-        <div class="row"><input id="sleepH" type="number" inputmode="numeric" placeholder="h" value="${sleepH}">
-        <input id="sleepM" type="number" inputmode="numeric" placeholder="min" value="${sleepM}"></div></div>
+        <div class="row"><input id="sleepH" type="number" inputmode="numeric" placeholder="h" value="${sleepH}" aria-label="Schlafdauer Stunden">
+        <input id="sleepM" type="number" inputmode="numeric" placeholder="min" value="${sleepM}" aria-label="Schlafdauer Minuten"></div></div>
       ${numField('stress', `Stress${srcTag(d, 'stress')}`, '', d.stress)}
       ${numField('bodyBattery', `Body Battery${srcTag(d, 'bodyBattery')}`, '', d.bodyBattery)}
       ${numField('steps', `Schritte${srcTag(d, 'steps')}`, '', d.steps)}
