@@ -43,22 +43,34 @@ export function tileOrder() {
 
 /** Dialog: Kacheln an/aus und Reihenfolge. onSave wird nach dem Speichern aufgerufen. */
 export function openTileEditor(onSave) {
-  let order = tileOrder();
-  const label = (id) => TILE_DEFS.find(([k]) => k === id)?.[1] || id;
+  openOrderEditor({
+    title: 'Kacheln anpassen', defs: TILE_DEFS, order: tileOrder(), defaults: DEFAULT_TILES,
+    onSave: async (order) => { await setMeta('glanceTiles', order); onSave?.(); },
+  });
+}
+
+/**
+ * Allgemeiner Dialog „an/aus + Reihenfolge“ (Kacheln auf Heute, Karten im Verlauf, Favoriten).
+ * defs = [[id, label]], order = sichtbare ids in Reihenfolge, max = höchstens so viele sichtbar.
+ */
+export function openOrderEditor({ title, defs, order: start, defaults, max, hint, onSave }) {
+  let order = [...start];
+  const label = (id) => defs.find(([k]) => k === id)?.[1] || id;
+  const full = () => max != null && order.length >= max;
   const html = () => `
-    <p class="muted small">Häkchen = sichtbar. Mit ↑ ↓ sortieren.</p>
-    <ul class="tile-ed">${[...order, ...TILE_DEFS.map(([k]) => k).filter((k) => !order.includes(k))].map((id) => {
+    <p class="muted small">${hint ? esc(hint) : 'Häkchen = sichtbar. Mit ↑ ↓ sortieren.'}${max != null ? ` Höchstens ${max}.` : ''}</p>
+    <ul class="tile-ed">${[...order, ...defs.map(([k]) => k).filter((k) => !order.includes(k))].map((id) => {
     const on = order.includes(id);
     const i = order.indexOf(id);
     return `<li class="${on ? '' : 'off'}">
-        <label class="check"><input type="checkbox" data-t="${id}" ${on ? 'checked' : ''}> ${esc(label(id))}</label>
+        <label class="check"><input type="checkbox" data-t="${id}" ${on ? 'checked' : ''} ${!on && full() ? 'disabled' : ''}> ${esc(label(id))}</label>
         ${on ? `<button class="x" data-up="${id}" ${i === 0 ? 'disabled' : ''} aria-label="${esc(label(id))} nach oben">↑</button>
         <button class="x" data-down="${id}" ${i === order.length - 1 ? 'disabled' : ''} aria-label="${esc(label(id))} nach unten">↓</button>` : ''}
       </li>`;
   }).join('')}</ul>
     <div class="row wrap gap-top"><button class="btn" data-save>Speichern</button><button class="btn ghost" data-reset>Standard</button></div>`;
   openSheet({
-    title: 'Kacheln anpassen',
+    title,
     html: html(),
     bind: (body, close) => {
       body.addEventListener('click', async (e) => {
@@ -66,11 +78,10 @@ export function openTileEditor(onSave) {
         const move = (id, dir) => { const i = order.indexOf(id); const j = i + dir; if (j < 0 || j >= order.length) return; [order[i], order[j]] = [order[j], order[i]]; };
         if (t.dataset.up) move(t.dataset.up, -1);
         else if (t.dataset.down) move(t.dataset.down, 1);
-        else if (t.dataset.reset != null) order = [...DEFAULT_TILES];
+        else if (t.dataset.reset != null) order = [...defaults];
         else if (t.dataset.save != null) {
-          await setMeta('glanceTiles', order);
+          await onSave(order);
           close();
-          onSave?.();
           return;
         } else return;
         body.innerHTML = html();

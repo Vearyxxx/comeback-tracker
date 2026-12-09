@@ -15,7 +15,9 @@ Mobile Web-App (PWA) für Training, Knie, Erholung und Gewicht – auf Deutsch, 
 | **Training** | Pläne mit geplanten Wochentagen (Wochenplan mit erledigt/offen), eigene Übungen mit Beschreibung, Pausenzeit und optional Bild/GIF, vorhandene Übungen in andere Pläne übernehmen, eigene Kategorien. Pro Satz kg, Wdh./Sek., Knie-Schmerz; Live-Volumen, Pausen-Timer, Meldung bei neuer Bestleistung. Steigerungsvorschlag nach 2 Einheiten oben + Ampel grün (max. 1× pro Übung und Woche) – wird nie automatisch übernommen. **Kalender** (📅): Monats- und Wochenansicht mit Training, Reha/Knie, Physio, Aktivitäten, Ruhetagen und Plan; jeder Tag öffnet alle Details. |
 | **Trainings-Statistik** | Wochenvergleich (diese/letzte Woche/Ø davor), Monatskalender, Einheiten/Minuten/Volumen pro Woche, Cardio-Auswertung (Minuten, Ø Puls, Knie dabei), Übungsliste mit Bestleistungen und Übungs-Detail (Verlauf, Diagramme). Volumen = kg × Wdh., nur Sätze mit beiden Angaben. |
 | **Essen** | Mahlzeit per Foto und/oder Text. Optional schätzt Claude sofort Eiweiß, Kohlenhydrate, Fett und kcal (eigener API-Schlüssel nötig). Werte korrigierbar oder manuell. Fortschrittsringe für Eiweiß, Kohlenhydrate und Fett mit Zielbereich (änderbar), g Eiweiß pro kg. „Tageswerte eintragen“: ganzen Tag auf einmal – Claude-Antwort einfügen, Werte werden erkannt und gespeichert (ersetzen dann die Mahlzeiten-Summe). |
-| **Verlauf** | Performance-Dashboard: **Tagesform-Score** (0–100 aus HRV, Ruhepuls, Schlaf, Schlafqualität, Befinden, Body Battery, Knie – nur vorhandene Werte, mit Datengrundlage), **Performance Insights** (Ruhepuls-, HRV-, Schlaf-, Knie-Trend, Trainingskonstanz, Schlaf ↔ Befinden – jeweils mit n), Wochenübersicht, Vergleich 7/30/90 Tage, Monate & Quartale, Ampel-Kalender, Diagramme 4 Wochen bis 1 Jahr. |
+| **Verlauf** | Performance-Dashboard: **Favoriten** (bis 4 Messwerte mit Normalbereich und Mini-Verlauf), **Tagesform-Score** (0–100 aus HRV, Ruhepuls, Schlaf, Schlafqualität, Befinden, Body Battery, Knie – nur vorhandene Werte, mit Datengrundlage), **Persönliche Referenzwerte** (dein Normalbereich für Tagesform, HRV, Ruhepuls, Schlaf; Ø 7/30/90 Tage; Trend über 90 Tage; Datenlage), **Was deine Tagesform bewegt** (wichtigste Einflussfaktoren + Score-Verlauf), **Performance Insights** (jede Erkenntnis mit Veränderung, Zeitraum, Anzahl Messwerte, persönlicher Referenz, Einordnung und Unsicherheit), Wochenübersicht, Vergleich 7/30/90 Tage, Monate & Quartale, Ampel-Kalender, Diagramme 4 Wochen bis 1 Jahr mit Normalbereich. **„Ansicht anpassen“**: Karten sortieren und ausblenden (Warnhinweise bleiben immer sichtbar). |
+| **Zeitachse** | Schlaf, HRV, Ruhepuls, Training, Cardio, Knie-Schmerz, Befinden, Eiweiß, kcal und Physio untereinander auf derselben Datumsachse (14/30/90/180 Tage). Messwerte ein-/ausblenden (wird gespeichert). Antippen oder Ziehen zeigt **denselben Tag in allen Diagrammen**. Über *Verlauf* erreichbar. |
+| **Zusammenhänge** | Schlaf ↔ HRV, Schlaf ↔ Ruhepuls, Schlaf ↔ Befinden, Trainingsminuten ↔ HRV/Ruhepuls/Knie am Folgetag (Rangkorrelation, Streudiagramm), Eiweiß/kcal an Trainingstagen vs. ohne Training. Erst ab 14 Tagen mit beiden Werten; mit Stärke, Anzahl und Aussagekraft. **Ein Zusammenhang ist kein Beleg für Ursache und Wirkung** – das steht auf jeder Karte. Über *Verlauf* erreichbar. |
 | **Reha** | Knie-Verlauf (Schmerz mit Ø 7 Tage und Trend, Ort, Situationen, Beweglichkeit, Belastbarkeit, Umfang, Winkel), Reaktion am Morgen nach Aktivitäten, Physio-Termine mit Rückmeldungen, Übungen, Einschränkungen und *Freigaben laut Physio* (getrennt von der automatischen Ampel), Phasen-Fortschritt. |
 | **Phasen** | 5 Phasen mit bearbeitbaren Kriterien (über Reha erreichbar). Physio-Okay ist immer ein eigenes Häkchen. |
 | **Mehr** | Wochen-Check (Gewicht, Essensfotos), Physio-Bericht (Text + PDF), „Für Claude zusammenfassen“, „Nur Essen für Claude“ (1/2/4 Wochen, direkt kopiert), JSON-Backup/-Wiederherstellung, CSV-Export, **Gesundheitsdaten importieren** (Apple Health, Garmin, CSV). |
@@ -131,15 +133,37 @@ So begrenzt du das Risiko:
 3. Bei Verdacht den Schlüssel in der Console **löschen** und neu anlegen; in der App *Schlüssel entfernen*, wenn ungenutzt.
 4. Gerät mit Code/Face ID sperren.
 
-**Sicherere Alternative (Vorschlag, nicht eingebaut):** ein kleiner eigener Vermittlungs-Server („Proxy“), z. B. ein
-Cloudflare Worker. Der Anthropic-Schlüssel liegt dann als Geheimnis nur auf dem Server; die App schickt Foto und
-Beschreibung an den Worker, der die Anfrage an Anthropic weiterreicht. Dazu braucht es:
-- ein Cloudflare-Konto, den Worker-Code und den Schlüssel als „Secret“,
-- ein eigenes Zugangstoken für die App (sonst könnte jeder deinen Worker nutzen), CORS nur für deine GitHub-Pages-Adresse,
-- ein Ausgabenlimit bleibt trotzdem sinnvoll.
-Nachteil: Die Essensdaten laufen zusätzlich über diesen Server, und du musst ihn einrichten und pflegen.
-Das Zugangstoken für den Proxy läge wieder im Browser – es schützt aber den eigentlichen Anthropic-Schlüssel und lässt
-sich auf dem Server jederzeit sperren oder begrenzen.
+### Sicherere Alternative: eigener Proxy (eingebaut, optional)
+
+Ein kleiner Vermittler („Proxy“) als **Cloudflare Worker** hält den Anthropic-Schlüssel geheim. Die Vorlage liegt im
+Projekt: `proxy-worker.js`. Die App spricht dann nur noch mit deinem Worker; auf dem Handy liegen nur die
+Worker-Adresse und ein eigenes **App-Token**. Ist ein Proxy eingetragen, hat er Vorrang vor einem direkten Schlüssel.
+
+Was der Worker absichert:
+- nur Anfragen von deiner GitHub-Pages-Adresse (`ALLOWED_ORIGIN`) und nur mit gültigem App-Token,
+- nur die Nährwert-Schätzung: Modell, Größe (max. 6 MB) und Antwortlänge sind im Worker fest – er taugt nicht als allgemeiner Claude-Zugang,
+- er speichert nichts.
+
+Einrichten (einmalig, ca. 10 Minuten; Menünamen im Cloudflare-Dashboard können sich ändern):
+1. Kostenloses Konto auf dash.cloudflare.com anlegen.
+2. *Workers & Pages* → neuen Worker erstellen („Hello World“) → *Code bearbeiten* → Inhalt durch `proxy-worker.js` ersetzen → *Deploy*.
+3. Im Worker unter *Settings → Variables and Secrets* anlegen:
+   - `ANTHROPIC_API_KEY` als **Secret** (dein Schlüssel `sk-ant-…`),
+   - `APP_TOKEN` als **Secret** (langes Zufallswort, mind. 16 Zeichen, z. B. aus einem Passwort-Manager),
+   - `ALLOWED_ORIGIN` als Text: `https://vearyxxx.github.io` (ohne Pfad, ohne `/` am Ende).
+4. Falls für den Worker Protokolle (Logs) eingeschaltet sind, ausschalten.
+5. In der App: *Essen → Automatische Schätzung → Eigener Proxy*: Worker-Adresse (`https://….workers.dev`) und App-Token eintragen.
+6. Den Schlüssel auf dem Handy mit *Schlüssel entfernen* löschen – er wird nicht mehr gebraucht.
+
+Ehrliche Grenzen:
+- Das App-Token liegt weiterhin im Browser. Wer es stiehlt, kann über den Worker Nährwert-Schätzungen auf deine
+  Kosten anfragen – aber nicht deinen Anthropic-Schlüssel sehen oder andere Modelle nutzen. Token im Worker austauschen genügt.
+- Die Herkunftsprüfung schützt nur gegen fremde Webseiten im Browser; außerhalb des Browsers lässt sie sich fälschen. Darum ist das Token Pflicht.
+- Foto und Beschreibung einer Mahlzeit laufen zusätzlich über Cloudflare.
+- Ein Ausgabenlimit in der Anthropic Console bleibt sinnvoll.
+- Proxy-Adresse und App-Token sind Geräte-Einstellungen: **nie im Backup** (getestet).
+
+**Ohne Proxy und ohne Schlüssel** funktioniert die App vollständig offline; Nährwerte trägst du dann selbst ein.
 
 ## Logik im Überblick
 
@@ -176,18 +200,22 @@ comeback-tracker/          (alles in einer Ebene, keine Unterordner)
 ├─ workouts.js             Trainingsarten (Kraft, Cardio, HIIT, Stretching), Liste mit Status, Sheet „Training starten“
 ├─ share.js                „Tag an Claude schicken“ (Text + Fotos teilen / kopieren)
 ├─ knee.js                 Reha-Seite: Knie-Verlauf, Physio-Termine, Freigaben laut Physio
-├─ insights.js             Tagesform-Score, Zeiträume, Performance Insights (reine Funktionen)
+├─ insights.js             Tagesform-Score, Zeiträume, persönliche Referenz, Trend, Einflussfaktoren, Insights (reine Funktionen)
 ├─ tests.html / tests.js   Tests der Berechnungen (im Browser öffnen, speichert nichts)
 ├─ TESTBERICHT.md          Ergebnis des Gesamttests (Abläufe, Leistung, Barrierefreiheit, Grenzen)
 ├─ db.js                   IndexedDB-Zugriff
 ├─ store.js                Daten im Speicher + Speichern
 ├─ logic.js                Ampel, Hinweise, Vorlagen, Phasen, Profil
 ├─ progress.js             Letzte Werte, Steigerungsvorschläge
-├─ charts.js               SVG-Diagramme
+├─ charts.js               SVG-Diagramme (Linie mit Normalbereich, Balken, Streudiagramm, Mini-Verlauf, synchronisierter Cursor)
 ├─ reports.js              Berichte, Export/Import, Spalten-Erkennung für Tageswerte-CSV
 ├─ healthimport.js         Import Apple Health / Garmin / CSV, Herkunft, Duplikat-Schutz
 ├─ calendar.js             Trainingskalender (Monat/Woche, Tages-Detail, Ruhetage)
 ├─ backup.js               Backup mit Prüfsumme, Prüfung, Verschlüsselung, sichere Wiederherstellung, Erinnerung
+├─ correlate.js            „Zusammenhänge“: Rangkorrelation, Wertepaare (auch Folgetag), Ernährung vs. Training
+├─ timeline.js             Gemeinsame Zeitachse mit synchronisierten Diagrammen
+├─ proxy-worker.js         Vorlage für den optionalen Cloudflare-Proxy (wird von der App nicht geladen)
+├─ PLAN-PERFORMANCE.md     Umsetzungsplan des Performance-Updates (v19)
 ├─ zip.js                  ZIP-Leser (Streaming, lokal) für Export-Dateien
 ├─ ai.js                   Nährwert-Schätzung über die Claude API
 └─ Bildschirme:            today, training, nutrition, dashboard, phases, week, more, common (.js)

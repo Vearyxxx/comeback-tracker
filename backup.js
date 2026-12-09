@@ -11,7 +11,7 @@ export const PBKDF2_ITER = 310000;  // Empfehlung OWASP für PBKDF2-SHA256
 export const PAYLOAD = ['days', 'sessions', 'templates', 'weeks', 'progressions', 'meals', 'physio', 'meta', 'photos'];
 const LIST = PAYLOAD.filter((k) => k !== 'meta');
 // Gerätebezogen: kommt nie ins Backup und wird beim Wiederherstellen nicht überschrieben
-const DEVICE_META = ['aiKey', 'aiEnabled', 'lastBackup', 'backupEvery'];
+const DEVICE_META = ['aiKey', 'aiEnabled', 'aiProxyUrl', 'aiProxyToken', 'lastBackup', 'backupEvery'];
 
 export const LABEL = {
   days: 'Tage', sessions: 'Trainingseinheiten', templates: 'Trainingspläne', weeks: 'Wochen-Gewichte',

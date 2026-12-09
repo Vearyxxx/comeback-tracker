@@ -49,6 +49,96 @@ const baseText = (b, unit = '') => (b.source === 'personal'
   ? `deine Basis ${fmtNum(b.value, 0)}${unit} (Median, ${b.n} Tage)`
   : `Ausgangswert ${fmtNum(b.value, 0)}${unit} (noch zu wenig eigene Daten)`);
 
+// ---------- Persönliche Referenz, Trend, Datenlage ----------
+/** Werte eines Schlüssels im Zeitraum; 'score' = Tagesform aus formScore (keine eigene Berechnung) */
+export function seriesOf(days, key, from, to) {
+  return dateRange(from, to).map((date) => ({ date, v: key === 'score' ? formScore(days, date).score : days[date]?.[key] ?? null }));
+}
+const valsOf = (days, key, from, to) => seriesOf(days, key, from, to).map((p) => p.v).filter((v) => v != null && Number.isFinite(v));
+
+/** Quantil (0–1) mit linearer Interpolation; leere Liste → null */
+export function quantile(a, p) {
+  if (!a.length) return null;
+  const s = [...a].sort((x, y) => x - y);
+  const i = (s.length - 1) * p;
+  const lo = Math.floor(i);
+  return s[lo] + (s[Math.min(lo + 1, s.length - 1)] - s[lo]) * (i - lo);
+}
+
+export const REF_MIN = 14;
+/**
+ * Persönlicher Normalbereich: Median und mittlere 50 % (25.–75. Perzentil) der `win` Tage VOR `today`.
+ * Erst ab REF_MIN Werten. Sonst Rückfall auf personalBase (28-Tage-Median bzw. fester Ausgangswert) –
+ * dann ohne Bereich und klar gekennzeichnet (source).
+ */
+export function personalRef(days, key, today, win = 60) {
+  const v = valsOf(days, key, addDays(today, -win), addDays(today, -1));
+  if (v.length >= REF_MIN) return { median: median(v), lo: quantile(v, 0.25), hi: quantile(v, 0.75), n: v.length, win, source: 'personal' };
+  if (key === 'score') return v.length ? { median: median(v), lo: null, hi: null, n: v.length, win, source: 'few' } : null;
+  const b = personalBase(days, today, key);
+  if (!b) return v.length ? { median: median(v), lo: null, hi: null, n: v.length, win, source: 'few' } : null;
+  return { median: b.value, lo: null, hi: null, n: b.n, win: 28, source: b.source === 'personal' ? 'few' : 'fixed' };
+}
+/** Lage eines Werts zum Normalbereich: 'below' | 'in' | 'above' | null (kein Bereich) */
+export function refPosition(ref, v) {
+  if (v == null || !ref || ref.lo == null) return null;
+  if (v < ref.lo) return 'below';
+  if (v > ref.hi) return 'above';
+  return 'in';
+}
+
+/**
+ * Langfristiger Trend: lineare Regression über die erfassten Tage der letzten `n` Tage.
+ * perMonth = Veränderung pro 30 Tage. Verlässlich erst ab 20 Werten, die über mind. 45 Tage verteilt sind.
+ */
+export function trend(days, key, today, n = 90) {
+  const from = addDays(today, -(n - 1));
+  const pts = seriesOf(days, key, from, today).map((p, i) => [i, p.v]).filter(([, v]) => v != null);
+  if (pts.length < 5) return { perMonth: null, n: pts.length, r2: null, reliable: false };
+  const mx = pts.reduce((a, [x]) => a + x, 0) / pts.length;
+  const my = pts.reduce((a, [, y]) => a + y, 0) / pts.length;
+  let sxy = 0; let sxx = 0; let syy = 0;
+  for (const [x, y] of pts) { sxy += (x - mx) * (y - my); sxx += (x - mx) ** 2; syy += (y - my) ** 2; }
+  const slope = sxx ? sxy / sxx : 0;
+  const r2 = sxx && syy ? (sxy * sxy) / (sxx * syy) : 0;
+  const span = pts.at(-1)[0] - pts[0][0];
+  return { perMonth: slope * 30, n: pts.length, r2, span, reliable: pts.length >= 20 && span >= 45 };
+}
+
+/** Datenlage der letzten n Tage: gut (≥ 60 %), lückenhaft (≥ 30 %), zu wenig */
+export function dataQuality(days, key, today, n = 30) {
+  const has = valsOf(days, key, addDays(today, -(n - 1)), today).length;
+  const share = has / n;
+  return { n: has, of: n, share, level: share >= 0.6 ? 'gut' : share >= 0.3 ? 'lückenhaft' : 'zu wenig' };
+}
+
+/**
+ * Einflussfaktoren der Tagesform: Welche Teilwerte lagen in den letzten 7 Tagen über/unter
+ * ihrem eigenen Schnitt der 28 Tage davor – und wie viele Score-Punkte macht das ungefähr aus?
+ * impact ≈ Abweichung des Teilwerts × Gewicht / Summe aller Gewichte. Nur Teile mit ≥ 3 bzw. ≥ 7 Werten.
+ */
+export function scoreDrivers(days, today) {
+  const collect = (from, to) => {
+    const acc = {};
+    for (const d of dateRange(from, to)) {
+      for (const p of formScore(days, d).parts) (acc[p.k] ||= []).push(p.score);
+    }
+    return acc;
+  };
+  const cur = collect(addDays(today, -6), today);
+  const prev = collect(addDays(today, -34), addDays(today, -7));
+  const wsum = SCORE_PARTS.reduce((n, p) => n + p.w, 0);
+  const out = []; const missing = [];
+  for (const p of SCORE_PARTS) {
+    const a = mean(cur[p.k] || []); const b = mean(prev[p.k] || []);
+    if (a.n < 3 || b.n < 7) { missing.push({ k: p.k, label: p.label, n7: a.n, n28: b.n }); continue; }
+    const delta = a.avg - b.avg;
+    out.push({ k: p.k, label: p.label, cur: a.avg, prev: b.avg, delta, impact: (delta * p.w) / wsum, n7: a.n, n28: b.n });
+  }
+  out.sort((x, y) => Math.abs(y.impact) - Math.abs(x.impact));
+  return { factors: out, missing };
+}
+
 // ---------- Tagesform-Score ----------
 export const SCORE_PARTS = [
   { k: 'hrv', label: 'HRV', w: 20 },
@@ -183,23 +273,58 @@ export function weekPeriods(today, count) {
 }
 
 // ---------- Performance Insights ----------
-// Jede Aussage: { tone: 'good'|'warn'|'info', icon, title, text, basis }
+// Jede Erkenntnis enthält:
+//   title (Überschrift), change (beobachtete Veränderung), period (Vergleichszeitraum),
+//   n (Anzahl Messwerte), reference (persönliche Referenz), text (Interpretation),
+//   uncertainty (Hinweis auf Datenunsicherheit) – dazu tone, icon und basis (Kurzform, wie bisher).
+// Formulierungen: beschreibend, „kann“/„passt oft zu“ – keine Diagnosen.
+
+const UNITS = { rhr: ' bpm', hrv: ' ms' };
+function refText(ref, key, fmt = (v) => fmtNum(v, 0)) {
+  if (!ref) return 'noch keine Referenz';
+  const u = UNITS[key] || '';
+  if (ref.source === 'personal') return `dein Normalbereich ${fmt(ref.lo)}–${fmt(ref.hi)}${u} (mittlere 50 % deiner letzten ${ref.win} Tage, ${ref.n} Werte; Median ${fmt(ref.median)}${u})`;
+  if (ref.source === 'few') return `dein Median ${fmt(ref.median)}${u} (erst ${ref.n} Werte – Normalbereich ab ${REF_MIN} Werten)`;
+  return `fester Ausgangswert ${fmt(ref.median)}${u} (noch zu wenig eigene Daten)`;
+}
+
+/** Hinweise auf Datenunsicherheit – mindestens einer wird immer genannt */
+function uncertaintyOf({ cur, curDays, prev, prevDays, ref, avg, extra = [] }) {
+  const u = [];
+  if (cur && curDays && cur.n < Math.ceil(curDays * 0.7)) u.push(`nur ${cur.n} von ${curDays} Tagen erfasst`);
+  if (prev && prevDays && prev.n < Math.ceil(prevDays * 0.5)) u.push(`Vergleichszeitraum lückenhaft (${prev.n} von ${prevDays} Tagen)`);
+  if (ref && ref.source !== 'personal') u.push('noch kein persönlicher Normalbereich');
+  if (ref && refPosition(ref, avg) === 'in') u.push('der Durchschnitt liegt noch in deinem üblichen Schwankungsbereich');
+  u.push(...extra);
+  if (!u.length) u.push('ausreichend Werte; einzelne Messungen (z. B. von der Uhr) können trotzdem abweichen');
+  return u.join(' · ');
+}
+
+const insight = (o) => ({ ...o, basis: o.basis || `${o.period}; ${o.n}` });
+
 export function insights(days, sessions, today) {
   const out = [];
   const win = (key, a, b) => mean(valuesIn(days, addDays(today, -a), addDays(today, -b), key));
+  const PERIOD_7_28 = 'letzte 7 Tage vs. die 4 Wochen davor';
 
   // Ruhepuls: letzte 7 Tage vs. die 4 Wochen davor
   {
     const cur = win('rhr', 6, 0); const prev = win('rhr', 34, 7);
     if (cur.n >= 4 && prev.n >= 10) {
       const dlt = cur.avg - prev.avg;
+      const ref = personalRef(days, 'rhr', today);
       const basis = `Ø ${fmtNum(cur.avg, 1)} bpm (letzte 7 Tage, ${cur.n} Werte) vs. Ø ${fmtNum(prev.avg, 1)} bpm (4 Wochen davor, ${prev.n} Werte)`;
+      const common = {
+        icon: '❤️', change: `Ø ${fmtNum(cur.avg, 1)} statt ${fmtNum(prev.avg, 1)} bpm (${dlt >= 0 ? '+' : '−'}${fmtNum(Math.abs(dlt), 1)})`,
+        period: PERIOD_7_28, n: `${cur.n} + ${prev.n} Werte`, reference: refText(ref, 'rhr'),
+        uncertainty: uncertaintyOf({ cur, curDays: 7, prev, prevDays: 28, ref, avg: cur.avg }), basis,
+      };
       if (Math.abs(dlt) >= 2) {
-        out.push({
-          tone: dlt > 0 ? 'warn' : 'good', icon: '❤️', title: `Ruhepuls ${dlt > 0 ? 'gestiegen' : 'gesunken'} (${dlt > 0 ? '+' : '−'}${fmtNum(Math.abs(dlt), 1)} bpm)`,
-          text: dlt > 0 ? 'Ein höherer Ruhepuls kann auf Belastung, wenig Schlaf, Stress oder einen Infekt hindeuten.' : 'Ein sinkender Ruhepuls passt oft zu guter Erholung und Fitness.', basis,
-        });
-      } else out.push({ tone: 'info', icon: '❤️', title: 'Ruhepuls stabil', text: 'Keine nennenswerte Veränderung (weniger als 2 bpm).', basis });
+        out.push(insight({
+          ...common, tone: dlt > 0 ? 'warn' : 'good', title: `Ruhepuls ${dlt > 0 ? 'gestiegen' : 'gesunken'} (${dlt > 0 ? '+' : '−'}${fmtNum(Math.abs(dlt), 1)} bpm)`,
+          text: dlt > 0 ? 'Ein höherer Ruhepuls kann mit Belastung, wenig Schlaf, Stress oder einem Infekt zusammenhängen.' : 'Ein sinkender Ruhepuls passt oft zu guter Erholung und Fitness.',
+        }));
+      } else out.push(insight({ ...common, tone: 'info', title: 'Ruhepuls stabil', text: 'Keine nennenswerte Veränderung (weniger als 2 bpm).' }));
     }
   }
   // HRV
@@ -207,30 +332,50 @@ export function insights(days, sessions, today) {
     const cur = win('hrv', 6, 0); const prev = win('hrv', 34, 7);
     if (cur.n >= 4 && prev.n >= 10) {
       const pct = (cur.avg / prev.avg - 1) * 100;
+      const ref = personalRef(days, 'hrv', today);
       const basis = `Ø ${fmtNum(cur.avg, 0)} ms (letzte 7 Tage, ${cur.n} Werte) vs. Ø ${fmtNum(prev.avg, 0)} ms (4 Wochen davor, ${prev.n} Werte)`;
+      const common = {
+        icon: '〰️', change: `Ø ${fmtNum(cur.avg, 0)} statt ${fmtNum(prev.avg, 0)} ms (${pct >= 0 ? '+' : '−'}${fmtNum(Math.abs(pct), 0)} %)`,
+        period: PERIOD_7_28, n: `${cur.n} + ${prev.n} Werte`, reference: refText(ref, 'hrv'),
+        uncertainty: uncertaintyOf({ cur, curDays: 7, prev, prevDays: 28, ref, avg: cur.avg, extra: ['HRV schwankt von Natur aus stark von Tag zu Tag'] }), basis,
+      };
       if (Math.abs(pct) >= 8) {
-        out.push({
-          tone: pct < 0 ? 'warn' : 'good', icon: '〰️', title: `HRV ${pct < 0 ? 'gesunken' : 'gestiegen'} (${pct > 0 ? '+' : '−'}${fmtNum(Math.abs(pct), 0)} %)`,
-          text: pct < 0 ? 'Eine niedrigere HRV zeigt oft, dass der Körper gerade mehr mit Erholung beschäftigt ist.' : 'Eine höhere HRV spricht meist für gute Erholung.', basis,
-        });
-      } else out.push({ tone: 'info', icon: '〰️', title: 'HRV stabil', text: 'Veränderung unter 8 %.', basis });
+        out.push(insight({
+          ...common, tone: pct < 0 ? 'warn' : 'good', title: `HRV ${pct < 0 ? 'gesunken' : 'gestiegen'} (${pct > 0 ? '+' : '−'}${fmtNum(Math.abs(pct), 0)} %)`,
+          text: pct < 0 ? 'Eine niedrigere HRV zeigt oft, dass der Körper gerade mehr mit Erholung beschäftigt ist.' : 'Eine höhere HRV spricht meist für gute Erholung.',
+        }));
+      } else out.push(insight({ ...common, tone: 'info', title: 'HRV stabil', text: 'Veränderung unter 8 %.' }));
     }
   }
   // Schlaf
   {
     const cur = win('sleepMin', 6, 0); const prev = win('sleepMin', 34, 7);
+    const ref = personalRef(days, 'sleepMin', today);
+    const refS = refText(ref, 'sleepMin', (v) => fmtMin(Math.round(v)));
     if (cur.n >= 4 && prev.n >= 10) {
       const dlt = cur.avg - prev.avg;
       if (Math.abs(dlt) >= 20) {
-        out.push({
+        out.push(insight({
           tone: dlt < 0 ? 'warn' : 'good', icon: '🌙', title: `Schlaf ${dlt < 0 ? 'kürzer' : 'länger'} (${dlt > 0 ? '+' : '−'}${Math.round(Math.abs(dlt))} min pro Nacht)`,
-          text: dlt < 0 ? 'Weniger Schlaf bremst die Regeneration – gerade in der Reha.' : 'Mehr Schlaf unterstützt Regeneration und Gewebeheilung.',
+          change: `Ø ${fmtMin(Math.round(cur.avg))} statt ${fmtMin(Math.round(prev.avg))} pro Nacht`,
+          period: 'letzte 7 Nächte vs. die 4 Wochen davor', n: `${cur.n} + ${prev.n} Nächte`, reference: refS,
+          text: dlt < 0 ? 'Weniger Schlaf kann die Regeneration bremsen – gerade in der Reha.' : 'Mehr Schlaf unterstützt Regeneration und Gewebeheilung.',
+          uncertainty: uncertaintyOf({ cur, curDays: 7, prev, prevDays: 28, ref, avg: cur.avg, extra: ['Schlafdauer von Uhren ist eine Schätzung'] }),
           basis: `Ø ${fmtMin(Math.round(cur.avg))} (letzte 7 Nächte, n=${cur.n}) vs. Ø ${fmtMin(Math.round(prev.avg))} (4 Wochen davor, n=${prev.n})`,
-        });
+        }));
       }
     }
-    const short = valuesIn(days, addDays(today, -6), today, 'sleepMin').filter((v) => v < 360).length;
-    if (short >= 2) out.push({ tone: 'warn', icon: '🌙', title: `${short} Nächte unter 6 h`, text: 'In den letzten 7 Tagen.', basis: `${valuesIn(days, addDays(today, -6), today, 'sleepMin').length} erfasste Nächte` });
+    const nights = valuesIn(days, addDays(today, -6), today, 'sleepMin');
+    const short = nights.filter((v) => v < 360).length;
+    if (short >= 2) {
+      out.push(insight({
+        tone: 'warn', icon: '🌙', title: `${short} Nächte unter 6 h`, change: `${short} von ${nights.length} erfassten Nächten kürzer als 6 h`,
+        period: 'letzte 7 Tage', n: `${nights.length} erfasste Nächte`, reference: `Schwelle 6 h · ${refS}`,
+        text: 'Mehrere kurze Nächte hintereinander können sich auf Erholung und Belastbarkeit auswirken.',
+        uncertainty: uncertaintyOf({ cur: { n: nights.length }, curDays: 7, extra: ['Schlafdauer von Uhren ist eine Schätzung'] }),
+        basis: `${nights.length} erfasste Nächte`,
+      }));
+    }
   }
   // Trainingskonstanz: letzte 4 abgeschlossene Wochen
   {
@@ -240,11 +385,15 @@ export function insights(days, sessions, today) {
     if (anyData) {
       const counts = weeks.map((w) => sessions.filter((s) => s.date >= w && s.date <= addDays(w, 6)).length);
       const hit = counts.filter((c) => c >= GOALS.trainingsPerWeek).length;
-      out.push({
+      const total = counts.reduce((a, b) => a + b, 0);
+      out.push(insight({
         tone: hit >= 3 ? 'good' : hit >= 2 ? 'info' : 'warn', icon: '📅', title: `Trainingskonstanz: ${hit} von 4 Wochen mit ≥ ${GOALS.trainingsPerWeek} Einheiten`,
+        change: `Einheiten pro Woche (älteste zuerst): ${[...counts].reverse().join(' · ')}`,
+        period: 'die letzten 4 abgeschlossenen Wochen', n: `${total} Einheiten`, reference: `dein Ziel: ${GOALS.trainingsPerWeek} Einheiten pro Woche`,
         text: hit >= 3 ? 'Sehr konstant – genau das bringt dich zurück.' : 'Regelmäßigkeit zählt mehr als einzelne harte Einheiten.',
+        uncertainty: 'Gezählt werden nur eingetragene Einheiten; nicht erfasstes Training fehlt hier.',
         basis: `Einheiten pro Woche (älteste zuerst): ${[...counts].reverse().join(' · ')}`,
-      });
+      }));
     }
   }
   // Knie: letzte 14 Tage vs. 14 davor
@@ -253,8 +402,17 @@ export function insights(days, sessions, today) {
     if (cur.n >= 5 && prev.n >= 5) {
       const dlt = cur.avg - prev.avg;
       const basis = `Ø ${fmtNum(cur.avg, 1)} (letzte 14 Tage, n=${cur.n}) vs. Ø ${fmtNum(prev.avg, 1)} (14 Tage davor, n=${prev.n})`;
-      if (Math.abs(dlt) >= 1) out.push({ tone: dlt > 0 ? 'warn' : 'good', icon: '🦵', title: `Knie-Schmerz ${dlt > 0 ? 'höher' : 'niedriger'} (${dlt > 0 ? '+' : '−'}${fmtNum(Math.abs(dlt), 1)})`, text: dlt > 0 ? 'Belastung prüfen und mit der Physiotherapeutin besprechen.' : 'Das Knie reagiert ruhiger als zuvor.', basis });
-      else out.push({ tone: 'info', icon: '🦵', title: 'Knie-Schmerz unverändert', text: 'Veränderung unter 1 Punkt.', basis });
+      const common = {
+        icon: '🦵', change: `Ø ${fmtNum(cur.avg, 1)} statt ${fmtNum(prev.avg, 1)} (Skala 0–10)`,
+        period: 'letzte 14 Tage vs. die 14 Tage davor', n: `${cur.n} + ${prev.n} Tage`, reference: `dein eigener Wert der 14 Tage davor (Ø ${fmtNum(prev.avg, 1)})`,
+        uncertainty: uncertaintyOf({ cur, curDays: 14, prev, prevDays: 14, extra: ['Schmerz ist eine Selbsteinschätzung und hängt von der Tagesform ab'] }), basis,
+      };
+      if (Math.abs(dlt) >= 1) {
+        out.push(insight({
+          ...common, tone: dlt > 0 ? 'warn' : 'good', title: `Knie-Schmerz ${dlt > 0 ? 'höher' : 'niedriger'} (${dlt > 0 ? '+' : '−'}${fmtNum(Math.abs(dlt), 1)})`,
+          text: dlt > 0 ? 'Belastung prüfen und mit der Physiotherapeutin besprechen.' : 'Das Knie reagiert ruhiger als zuvor.',
+        }));
+      } else out.push(insight({ ...common, tone: 'info', title: 'Knie-Schmerz unverändert', text: 'Veränderung unter 1 Punkt.' }));
     }
   }
   // Schlaf ↔ Befinden (letzte 90 Tage)
@@ -265,11 +423,15 @@ export function insights(days, sessions, today) {
     if (pairs.length >= 10 && long.length >= 3 && shortS.length >= 3) {
       const a = mean(long).avg; const b = mean(shortS).avg;
       const dlt = a - b;
-      out.push({
+      out.push(insight({
         tone: 'info', icon: '🔗', title: Math.abs(dlt) >= 0.5 ? `Nach ≥ 7 h Schlaf fühlst du dich ${dlt > 0 ? 'besser' : 'schlechter'}` : 'Schlaf und Befinden: kein deutlicher Unterschied',
-        text: `Befinden Ø ${fmtNum(a, 1)} nach ≥ 7 h vs. Ø ${fmtNum(b, 1)} nach < 7 h (Skala 1–5). Ein Zusammenhang, kein Beweis für eine Ursache.`,
+        change: `Befinden Ø ${fmtNum(a, 1)} nach ≥ 7 h vs. Ø ${fmtNum(b, 1)} nach < 7 h (Skala 1–5)`,
+        period: 'letzte 90 Tage', n: `${pairs.length} Tage (${long.length} × ≥ 7 h, ${shortS.length} × < 7 h)`,
+        reference: 'deine eigenen Tage mit kürzerem Schlaf',
+        text: 'Ein Zusammenhang, kein Beweis für eine Ursache – andere Dinge (Stress, Training) können beides beeinflussen.',
+        uncertainty: uncertaintyOf({ extra: [...(long.length < 8 || shortS.length < 8 ? ['eine der beiden Gruppen ist klein'] : []), 'Befinden ist eine Selbsteinschätzung'] }),
         basis: `${pairs.length} Tage mit Schlaf und Befinden (${long.length} × ≥ 7 h, ${shortS.length} × < 7 h)`,
-      });
+      }));
     }
   }
   // Tagesform-Trend
@@ -278,7 +440,14 @@ export function insights(days, sessions, today) {
     const cur = sc(6, 0); const prev = sc(13, 7);
     if (cur.n >= 4 && prev.n >= 4 && Math.abs(cur.avg - prev.avg) >= 8) {
       const up = cur.avg > prev.avg;
-      out.push({ tone: up ? 'good' : 'warn', icon: '⚡', title: `Tagesform ${up ? 'besser' : 'schlechter'} als letzte Woche`, text: `Ø ${fmtNum(cur.avg, 0)} statt ${fmtNum(prev.avg, 0)}.`, basis: `${cur.n} bzw. ${prev.n} Tage mit Score` });
+      const ref = personalRef(days, 'score', today);
+      out.push(insight({
+        tone: up ? 'good' : 'warn', icon: '⚡', title: `Tagesform ${up ? 'besser' : 'schlechter'} als letzte Woche`,
+        change: `Ø ${fmtNum(cur.avg, 0)} statt ${fmtNum(prev.avg, 0)} (von 100)`, text: up ? 'Deine erfassten Werte sprechen zusammen für eine bessere Erholung.' : 'Mehrere erfasste Werte lagen zuletzt unter deinem Schnitt – Details unter „Was deine Tagesform bewegt“.',
+        period: 'letzte 7 Tage vs. die Woche davor', n: `${cur.n} + ${prev.n} Tage mit Score`, reference: refText(ref, 'score'),
+        uncertainty: uncertaintyOf({ cur, curDays: 7, prev, prevDays: 7, ref, avg: cur.avg, extra: ['der Score nutzt nur die an einem Tag vorhandenen Werte – Tage sind dadurch nicht ganz gleich zusammengesetzt'] }),
+        basis: `${cur.n} bzw. ${prev.n} Tage mit Score`,
+      }));
     }
   }
   return out;

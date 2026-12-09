@@ -13,6 +13,8 @@ import * as nutrition from './nutrition.js';
 import * as tstats from './trainstats.js';
 import * as healthimport from './healthimport.js';
 import * as calendar from './calendar.js';
+import * as correlate from './correlate.js';
+import * as timeline from './timeline.js';
 import { applyCustomCats } from './workouts.js';
 
 // [Muster, Render-Funktion, aktiver Tab, Titel]
@@ -28,6 +30,8 @@ const ROUTES = [
   [/^essen\/verlauf$/, (el) => nutrition.renderHistoryPage(el), 'essen', 'Ernährungs-Verlauf'],
   [/^essen(?:\/(\d{4}-\d{2}-\d{2}))?$/, (el, m) => nutrition.render(el, m[1]), 'essen', 'Ernährung'],
   [/^verlauf$/, (el) => dashboard.render(el), 'verlauf', 'Verlauf'],
+  [/^zeitachse$/, (el) => timeline.render(el), 'verlauf', 'Zeitachse'],
+  [/^zusammenhaenge$/, (el) => correlate.render(el), 'verlauf', 'Zusammenhänge'],
   [/^knie$/, (el) => knee.render(el), 'reha', 'Reha'],
   [/^phasen$/, (el) => phases.render(el), 'reha', 'Phasen'],
   [/^woche$/, (el) => week.render(el), 'mehr', 'Wochen-Check'],

@@ -1,6 +1,11 @@
-// Nährwert-Schätzung einer Mahlzeit über die Claude API (optional, nur mit eigenem API-Schlüssel).
+// Nährwert-Schätzung einer Mahlzeit über die Claude API (optional, nur mit eigenem Zugang).
 // Es werden NUR das Foto und die Beschreibung der Mahlzeit gesendet – keine anderen Daten aus der App.
 // Direkter fetch statt SDK, weil die App ohne Build-Schritt und ohne externe Abhängigkeiten läuft.
+//
+// Zwei Wege:
+//  - direkt: eigener API-Schlüssel auf diesem Gerät (wie bisher)
+//  - Proxy:  eigener Vermittler (proxy-worker.js, z. B. Cloudflare Worker). Der echte API-Schlüssel liegt
+//            nur dort; die App kennt nur die Proxy-Adresse und ein eigenes App-Token. Hat Vorrang, wenn eingerichtet.
 
 import { blobToDataUrl } from './utils.js';
 
@@ -47,13 +52,46 @@ Ist kein Essen erkennbar, gib eine leere Liste, alle Werte 0, Sicherheit "niedri
 "note": ein kurzer deutscher Satz zu den größten Unsicherheiten (z. B. Portionsgröße, Soße). Keine Ernährungsratschläge.
 Alle Texte auf Deutsch.`;
 
+/** Proxy-Adresse prüfen: nur https (oder localhost zum Testen) */
+export function validProxyUrl(u) {
+  try {
+    const x = new URL(u);
+    return x.protocol === 'https:' || (x.protocol === 'http:' && ['localhost', '127.0.0.1'].includes(x.hostname));
+  } catch { return false; }
+}
+
+/** Zugang aus den Geräte-Einstellungen: Proxy hat Vorrang vor dem direkten Schlüssel. null = nicht eingerichtet */
+export function aiAuth(meta) {
+  if (meta?.aiProxyUrl && meta?.aiProxyToken && validProxyUrl(meta.aiProxyUrl)) return { mode: 'proxy', url: meta.aiProxyUrl, token: meta.aiProxyToken };
+  if (meta?.aiKey) return { mode: 'direct', key: meta.aiKey };
+  return null;
+}
+
+/** Ziel-Adresse und Header für den gewählten Weg (ohne Netzwerkzugriff – testbar) */
+export function requestTarget(auth) {
+  if (auth?.mode === 'proxy') {
+    return { url: auth.url, headers: { 'content-type': 'application/json', 'x-app-token': auth.token } };
+  }
+  return {
+    url: API_URL,
+    headers: {
+      'content-type': 'application/json',
+      'x-api-key': auth.key,
+      'anthropic-version': '2026-10-21',
+      'anthropic-beta': 'server-side-fallback-2026-07-01',
+      'anthropic-dangerous-direct-browser-access': 'true',
+    },
+  };
+}
+
 /**
  * @param {{blob?: Blob, desc?: string, type?: string}} meal
- * @param {string} apiKey
+ * @param {string | {mode:'direct',key:string} | {mode:'proxy',url:string,token:string}} access  Schlüssel oder aiAuth(...)
  * @returns {Promise<{items:any[], protein:number, carbs:number, fat:number, fiber:number, kcal:number, confidence:string, rangePct:number|null, note:string, model:string}>}
  */
-export async function estimateMeal(meal, apiKey) {
-  if (!apiKey) throw new Error('Kein API-Schlüssel hinterlegt.');
+export async function estimateMeal(meal, access) {
+  const auth = typeof access === 'string' ? (access ? { mode: 'direct', key: access } : null) : access;
+  if (!auth) throw new Error('Keine KI-Schätzung eingerichtet (API-Schlüssel oder Proxy).');
   if (!meal.blob && !meal.desc) throw new Error('Foto oder Beschreibung nötig.');
 
   const content = [];
@@ -68,17 +106,12 @@ export async function estimateMeal(meal, apiKey) {
     text: `Mahlzeit: ${meal.type || 'unbekannt'}.${meal.desc ? `\nBeschreibung vom Nutzer: ${meal.desc}` : '\nKeine Beschreibung.'}\nSchätze die Nährwerte.`,
   });
 
+  const target = requestTarget(auth);
   let res;
   try {
-    res = await fetch(API_URL, {
+    res = await fetch(target.url, {
       method: 'POST',
-      headers: {
-        'content-type': 'application/json',
-        'x-api-key': apiKey,
-        'anthropic-version': '2026-10-21',
-        'anthropic-beta': 'server-side-fallback-2026-07-01',
-        'anthropic-dangerous-direct-browser-access': 'true',
-      },
+      headers: target.headers,
       body: JSON.stringify({
         model: AI_MODEL,
         max_tokens: 8000,
@@ -89,12 +122,13 @@ export async function estimateMeal(meal, apiKey) {
       }),
     });
   } catch {
-    throw new Error('Keine Verbindung. Die Schätzung braucht Internet.');
+    throw new Error(auth.mode === 'proxy' ? 'Proxy nicht erreichbar. Internet und Proxy-Adresse prüfen.' : 'Keine Verbindung. Die Schätzung braucht Internet.');
   }
 
   if (!res.ok) {
     let msg = '';
     try { msg = (await res.json())?.error?.message || ''; } catch { /* leer */ }
+    if (auth.mode === 'proxy' && (res.status === 401 || res.status === 403)) throw new Error('Proxy lehnt ab: App-Token oder erlaubte Adresse prüfen.');
     if (res.status === 401) throw new Error('API-Schlüssel ungültig.');
     if (res.status === 402 || /credit|billing/i.test(msg)) throw new Error('Kein Guthaben auf dem API-Konto.');
     if (res.status === 429) throw new Error('Zu viele Anfragen – kurz warten und neu schätzen.');

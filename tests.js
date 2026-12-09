@@ -7,7 +7,15 @@ import {
   kneeStats, rolling, painTrend, activityReactions, phaseProgress, nextAppointment, physioNotes,
 } from './knee.js';
 import { DISCLAIMER, ask, askText } from './common.js';
-import { lineChart, barChart } from './charts.js';
+import {
+  lineChart, barChart, scatterChart, eventStrip, sparkline,
+} from './charts.js';
+import {
+  ranks, spearman, strength, pairs, analyzePair, describe, nutritionVsTraining, PAIRS, MIN_PAIRS, NOT_CAUSAL,
+} from './correlate.js';
+import { trainingByDay, physioEvents } from './timeline.js';
+import { dashLayout, DASH_CARDS } from './dashboard.js';
+import { aiAuth, requestTarget, validProxyUrl } from './ai.js';
 import {
   setVolume, sessionVolume, sessionSets, exerciseHistory, personalBests, newBests, cardioStats, weekAgg, weekCompare, exerciseIndex,
 } from './trainstats.js';
@@ -16,6 +24,7 @@ import {
 } from './workouts.js';
 import {
   formScore, personalBase, periodStats, compareWindow, insights, monthPeriods, quarterPeriods, mean, median, MIN_PARTS,
+  quantile, personalRef, refPosition, trend, dataQuality, scoreDrivers,
 } from './insights.js';
 import { parseNutrition } from './nutrition.js';
 import {
@@ -159,6 +168,139 @@ eq('ohne Daten keine Aussagen', insights({}, [], T).length, 0);
   const sessions = [1, 2, 3, 4].flatMap((i) => [0, 2, 4].map((k) => ({ date: addDays(addDays(ws, -7 * i), k), kind: 'strength' })));
   const c = insights({}, sessions, T).find((x) => x.icon === '📅');
   ok('Trainingskonstanz 4 von 4 Wochen', c && /4 von 4/.test(c.title), c?.title);
+}
+
+// ---------- Performance Intelligence: Referenz, Trend, Datenlage, Einflussfaktoren ----------
+section('Persönliche Referenz & Trend');
+eq('Quantile 25/50/75 %', [quantile([5, 1, 4, 2, 3], 0.25), quantile([5, 1, 4, 2, 3], 0.5), quantile([5, 1, 4, 2, 3], 0.75)], [2, 3, 4]);
+eq('Quantil interpoliert', quantile([10, 20], 0.5), 15);
+eq('Quantil leer → null', quantile([], 0.5), null);
+{
+  const list = dateRange(addDays(T, -20), addDays(T, -1)).map((date, i) => ({ date, hrv: 60 + i }));
+  const r = personalRef(mk([...list, { date: T, hrv: 500 }]), 'hrv', T);
+  ok('Normalbereich ab 14 Werten = persönlich', r?.source === 'personal' && r.n === 20, JSON.stringify(r));
+  eq('Normalbereich = 25.–75. Perzentil, heute zählt nicht mit', [r.lo, r.median, r.hi], [64.75, 69.5, 74.25]);
+  eq('Lage zum Normalbereich', [refPosition(r, 60), refPosition(r, 70), refPosition(r, 80), refPosition(r, null)], ['below', 'in', 'above', null]);
+  const few = personalRef(mk(list.slice(-5)), 'hrv', T);
+  ok('unter 14 Werten kein Bereich, klar gekennzeichnet', few && few.lo == null && few.source !== 'personal', JSON.stringify(few));
+  eq('ohne Werte und ohne festen Ausgangswert → null', personalRef({}, 'pain', T), null);
+}
+{
+  const lin = mk(dateRange(addDays(T, -89), T).map((date, i) => ({ date, rhr: 60 - i * 0.1 })));
+  const t = trend(lin, 'rhr', T, 90);
+  ok('Trend: −0,1 bpm/Tag ≈ −3 pro Monat', Math.abs(t.perMonth + 3) < 0.001 && t.reliable && t.r2 > 0.99, JSON.stringify(t));
+  const short = trend(mk(dateRange(addDays(T, -9), T).map((date, i) => ({ date, rhr: 50 + i }))), 'rhr', T, 90);
+  ok('Trend über nur 10 Tage → nicht verlässlich', short.perMonth != null && !short.reliable);
+  eq('unter 5 Werten kein Trend', trend(mk([{ date: T, rhr: 50 }]), 'rhr', T).perMonth, null);
+  eq('Lücken zählen nicht als 0', trend(mk([{ date: addDays(T, -60), rhr: 50 }, { date: addDays(T, -40), rhr: 50 }, { date: addDays(T, -20), rhr: 50 }, { date: addDays(T, -10), rhr: 50 }, { date: T, rhr: 50 }]), 'rhr', T).perMonth, 0);
+}
+{
+  const q = (n) => dataQuality(mk(dateRange(addDays(T, -(n - 1)), T).map((date) => ({ date, hrv: 60 }))), 'hrv', T, 30).level;
+  eq('Datenlage gut / lückenhaft / zu wenig', [q(20), q(10), q(3)], ['gut', 'lückenhaft', 'zu wenig']);
+}
+section('Einflussfaktoren der Tagesform');
+{
+  const prev = dateRange(addDays(T, -34), addDays(T, -7)).map((date) => ({ date, mood: 3, pain: 2, sleepMin: 420 }));
+  const cur = dateRange(addDays(T, -6), T).map((date) => ({ date, mood: 5, pain: 2, sleepMin: 420 }));
+  const { factors, missing } = scoreDrivers(mk([...prev, ...cur]), T);
+  ok('besseres Befinden ist der stärkste Faktor', factors[0]?.k === 'mood' && factors[0].impact > 0, JSON.stringify(factors[0]));
+  ok('unveränderte Teile ≈ 0 Punkte', factors.filter((f) => f.k !== 'mood').every((f) => Math.abs(f.impact) < 0.001));
+  ok('Teile ohne Werte werden als „fehlt“ gemeldet, nicht als 0', missing.some((m) => m.k === 'hrv') && !factors.some((f) => f.k === 'hrv'));
+  eq('ohne Daten keine Faktoren', scoreDrivers({}, T).factors.length, 0);
+}
+section('Insights: Pflichtangaben');
+{
+  const prev = dateRange(addDays(T, -34), addDays(T, -7)).map((date) => ({ date, rhr: 50, hrv: 70, sleepMin: 450, mood: 4, pain: 1 }));
+  const cur = dateRange(addDays(T, -6), T).map((date) => ({ date, rhr: 56, hrv: 55, sleepMin: 330, mood: 3, pain: 3 }));
+  const ws = weekStart(T);
+  const sessions = [1, 2, 3, 4].flatMap((i) => [0, 2].map((k) => ({ date: addDays(addDays(ws, -7 * i), k), kind: 'strength' })));
+  const list = insights(mk([...prev, ...cur]), sessions, T);
+  const FIELDS = ['title', 'change', 'period', 'n', 'reference', 'text', 'uncertainty'];
+  ok('mehrere Erkenntnisse erzeugt', list.length >= 5, String(list.length));
+  ok('jede Erkenntnis hat alle 7 Pflichtangaben', list.every((x) => FIELDS.every((f) => typeof x[f] === 'string' && x[f].trim())), JSON.stringify(list.map((x) => FIELDS.filter((f) => !x[f]))));
+  ok('persönliche Referenz wird genannt', /Normalbereich/.test(list.find((x) => x.icon === '❤️')?.reference || ''));
+  ok('keine Diagnose-Sprache', list.every((x) => !/\b(du hast|Diagnose|krank|Übertraining)\b/i.test(`${x.title} ${x.text}`)));
+  const sparse = insights(mk([...prev, ...cur.filter((_, i) => i % 2 === 0)]), [], T).find((x) => x.icon === '❤️');
+  ok('wenige Werte → Unsicherheit nennt „nur x von 7 Tagen“', /nur 4 von 7 Tagen/.test(sparse?.uncertainty || ''), sparse?.uncertainty);
+}
+
+// ---------- Zusammenhänge ----------
+section('Zusammenhänge (Statistik)');
+eq('Ränge mit Gleichstand', ranks([10, 20, 20, 30]), [1, 2.5, 2.5, 4]);
+eq('Spearman: gleiche Reihenfolge = 1', spearman([1, 2, 3, 4, 5], [10, 30, 40, 80, 90]), 1);
+eq('Spearman: umgekehrte Reihenfolge = −1', spearman([1, 2, 3, 4, 5], [9, 7, 5, 3, 1]), -1);
+eq('konstanter Wert → keine Aussage (null)', spearman([1, 2, 3, 4], [5, 5, 5, 5]), null);
+ok('Spearman bekanntes Beispiel ≈ 0,8', Math.abs(spearman([1, 2, 3, 4, 5], [2, 1, 4, 3, 5]) - 0.8) < 1e-9);
+eq('Stärke in Worten', [0.05, -0.2, 0.4, -0.7].map((r) => strength(r).key), ['none', 'weak', 'mid', 'strong']);
+{
+  const d0 = addDays(T, -2); const d1 = addDays(T, -1);
+  const days = mk([{ date: d0, pain: 1 }, { date: d1, hrv: 60 }, { date: T, hrv: 70 }]);
+  const p = pairs(days, [{ date: d1, kind: 'strength', duration: 45 }], { x: 'load', y: 'hrv', lag: 1 }, addDays(T, -2), T);
+  eq('Belastung → HRV am Folgetag; Tag mit Check ohne Training zählt als 0', p.map((q) => [q.date, q.x, q.y]), [[d0, 0, 60], [d1, 45, 70]]);
+  const p2 = pairs(mk([{ date: d1, hrv: 60 }]), [], { x: 'load', y: 'hrv', lag: 1 }, addDays(T, -2), T);
+  eq('Tag ganz ohne Eintrag zählt NICHT als 0 Minuten', p2.length, 0);
+}
+{
+  const mkDays = (n) => mk(dateRange(addDays(T, -(n - 1)), T).map((date, i) => ({ date, sleepMin: 360 + i * 5, hrv: 50 + i })));
+  const def = PAIRS.find((x) => x.id === 'sleep-hrv');
+  ok(`unter ${MIN_PAIRS} Paaren keine Aussage`, !analyzePair(mkDays(13), [], def, addDays(T, -89), T).enough);
+  const r = analyzePair(mkDays(14), [], def, addDays(T, -89), T);
+  ok(`ab ${MIN_PAIRS} Paaren Aussage`, r.enough && r.n === 14 && r.rho === 1);
+  ok('Beschreibung ohne Ursache-Wirkungs-Sprache', !/(verursacht|führt zu|wegen|weil|bewirkt|sorgt für)/i.test(describe(r)), describe(r));
+  ok('Hinweis „kein Ursache-Wirkungs-Beleg“ vorhanden', /nicht, dass das eine das andere verursacht/.test(NOT_CAUSAL));
+}
+{
+  const nut = (map) => (d) => map[d] || null;
+  const dates = dateRange(addDays(T, -11), T);
+  const map = Object.fromEntries(dates.map((d, i) => [d, { protein: i % 2 ? 140 : 100, kcal: 2200, complete: i !== 0 }]));
+  const sessions = dates.filter((_, i) => i % 2).map((date) => ({ date, kind: 'strength', duration: 40 }));
+  const r = nutritionVsTraining({}, sessions, dates[0], T, nut(map));
+  eq('Ernährung: Trainingstage vs. ohne Training', [r.train.n, r.rest.n, r.train.protein.avg, r.rest.protein.avg, r.incomplete, r.enough], [6, 5, 140, 100, 1, true]);
+  ok('zu wenige vollständige Tage → keine Aussage', !nutritionVsTraining({}, sessions, dates[0], T, nut({})).enough);
+}
+
+// ---------- Diagramme: Normalbereich, Synchron, Streu, Ereignisse ----------
+section('Diagramme (neu)');
+{
+  const svg = lineChart({ labels: ['2026-12-01', '2026-12-02', '2026-12-03'], values: [60, null, 70], band: { lo: 62, hi: 68, label: 'normal' }, sync: 'g' });
+  ok('Normalbereich wird als Fläche gezeichnet', /class="cband"/.test(svg) && /Normalbereich 62 bis 68/.test(svg));
+  ok('synchronisiertes Diagramm trägt Gruppe und Achse', /data-sync="g"/.test(svg) && /data-n="3"/.test(svg) && /data-dx=/.test(svg));
+  const box = document.createElement('div');
+  box.innerHTML = svg;
+  eq('Tooltip-Punkte kennen ihren Tag (Index), Lücke bleibt Lücke', JSON.parse(box.querySelector('svg').dataset.pts).map((p) => p[3]), [0, 2]);
+  ok('Balken können ebenfalls synchron sein', /data-sync="g"/.test(barChart({ labels: ['a', 'b'], values: [1, 2], sync: 'g' })));
+  ok('leeres synchrones Diagramm bleibt beschriftet', /Keine Werte/.test(lineChart({ labels: ['a'], values: [null], sync: 'g' })));
+  const sc = scatterChart({ points: [{ x: 1, y: 2, label: 'a' }, { x: 3, y: 4, label: 'b' }], xLabel: 'Schlaf', yLabel: 'HRV' });
+  ok('Streudiagramm: ein Punkt pro Tag, keine Ausgleichsgerade', (sc.match(/<circle/g) || []).length === 2 && !/<path/.test(sc));
+  const es = eventStrip({ labels: ['2026-12-01', '2026-12-02'], events: [{ i: 1, text: 'Physio' }], sync: 'g' });
+  ok('Ereignisleiste markiert Termine', /<rect/.test(es) && /1 Termine/.test(es));
+  ok('Mini-Verlauf braucht mind. 2 Werte', sparkline([1]) === '' && /<path/.test(sparkline([1, null, 3])));
+}
+
+// ---------- Zeitachse & Personalisierung ----------
+section('Zeitachse & Dashboard-Ansicht');
+{
+  const dates = ['2026-12-01', '2026-12-02'];
+  const t = trainingByDay([{ date: '2026-12-01', kind: 'strength', duration: 40 }, { date: '2026-12-01', kind: 'cardio', cardio: { minutes: 30 } }, { date: '2026-12-02', kind: 'cardio', cardio: { minutes: 20 } }], dates, (s) => s.kind === 'cardio');
+  eq('Training und Cardio getrennt pro Tag', [t.train, t.cardio], [[40, 0], [30, 20]]);
+  eq('Physio-Termine auf der Zeitachse', physioEvents(dates, [{ date: '2026-12-02', time: '10:00' }, { date: '2026-11-01' }]), [{ i: 1, text: 'Physio 10:00' }]);
+  const l = dashLayout({ dashLayout: { order: ['refs', 'gibtsnicht', 'form'], favs: ['hrv', 'rhr', 'mood', 'pain', 'steps', 'xx'], seen: ['refs', 'form'] } });
+  ok('Ansicht: unbekannte Karten ignoriert, neue Karten hinten angehängt', l.order[0] === 'refs' && l.order[1] === 'form' && !l.order.includes('gibtsnicht') && l.order.includes('charts'));
+  eq('Favoriten: höchstens 4, unbekannte ignoriert', l.favs, ['hrv', 'rhr', 'mood', 'pain']);
+  const hidden = dashLayout({ dashLayout: { order: ['form'], seen: DASH_CARDS.map(([k]) => k) } });
+  eq('ausgeblendete Karten bleiben ausgeblendet', hidden.order, ['form']);
+  eq('ohne gespeicherte Ansicht: alle Karten', dashLayout({}).order.length, DASH_CARDS.length);
+}
+
+// ---------- Sicherheit: API-Zugang ----------
+section('KI-Zugang: direkt oder Proxy');
+{
+  const direct = requestTarget(aiAuth({ aiKey: 'sk-ant-x' }));
+  ok('direkt: Schlüssel im Header, an Anthropic', direct.url.startsWith('https://api.anthropic.com/') && direct.headers['x-api-key'] === 'sk-ant-x');
+  const prox = requestTarget(aiAuth({ aiKey: 'sk-ant-x', aiProxyUrl: 'https://p.example.workers.dev', aiProxyToken: 'tok-1234567890abcdef' }));
+  ok('Proxy hat Vorrang; kein API-Schlüssel verlässt das Gerät', prox.url === 'https://p.example.workers.dev' && !('x-api-key' in prox.headers) && prox.headers['x-app-token'] === 'tok-1234567890abcdef');
+  ok('Proxy nur mit https', !validProxyUrl('http://p.example.com') && validProxyUrl('https://p.example.com') && !validProxyUrl('kein-link'));
+  eq('nichts eingerichtet → null', aiAuth({}), null);
 }
 
 // ---------- Ernährung: Claude-Antwort lesen ----------
@@ -486,6 +628,14 @@ section('Datensicherung: Prüfung');
   S.meta.aiKey = realKey;
   if (realKey == null) delete S.meta.aiKey;
   ok('API-Schlüssel ist nie im Backup', !built.includes('sk-ant-TEST') && !built.includes('"aiKey"'));
+  {
+    const keep = { u: S.meta.aiProxyUrl, t: S.meta.aiProxyToken };
+    S.meta.aiProxyUrl = 'https://test-proxy.example.workers.dev';
+    S.meta.aiProxyToken = 'PROXY-TOKEN-TEST-nie-ins-backup';
+    const b2 = JSON.stringify(await buildBackup({ withPhotos: false }));
+    for (const [k, v] of [['aiProxyUrl', keep.u], ['aiProxyToken', keep.t]]) { if (v == null) delete S.meta[k]; else S.meta[k] = v; }
+    ok('Proxy-Adresse und App-Token sind nie im Backup', !b2.includes('PROXY-TOKEN-TEST') && !b2.includes('test-proxy') && !b2.includes('"aiProxyToken"'));
+  }
 
   eq('Erinnerung: nie gesichert, Daten da', backupDue({ lastBackup: null, every: 14, hasData: true, today: T }), { days: null });
   eq('Erinnerung: 15 Tage her, alle 14 Tage', backupDue({ lastBackup: '2026-11-23', every: 14, hasData: true, today: T }), { days: 15 });

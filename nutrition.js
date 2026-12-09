@@ -6,7 +6,7 @@ import {
 import {
   $, $$, esc, isoDate, addDays, fmtDate, fmtNum, num, toast, resizeImage,
 } from './utils.js';
-import { estimateMeal } from './ai.js';
+import { estimateMeal, aiAuth, validProxyUrl } from './ai.js';
 import { ask, askText } from './common.js';
 import { ring, animateGlance } from './glance.js';
 import { shareCardHtml, bindShare } from './share.js';
@@ -26,7 +26,7 @@ const running = new Map();     // laufende Schätzungen: mealId → true
 const errors = new Map();      // letzte Fehlermeldung je Mahlzeit
 let urls = [];
 
-const aiReady = () => !!S.meta.aiKey && S.meta.aiEnabled !== false;
+const aiReady = () => !!aiAuth(S.meta) && S.meta.aiEnabled !== false;
 
 function defaultType() {
   const h = new Date().getHours();
@@ -379,9 +379,9 @@ async function draw() {
   </details></section>` : ''}
 
   <section class="card">
-    <details ${S.meta.aiKey ? '' : 'open'}>
-      <summary><b>Automatische Schätzung (Claude)</b> ${aiReady() ? '<span class="ok-badge">aktiv</span>' : '<span class="muted small">nicht aktiv</span>'}</summary>
-      <p class="small">Die Schätzung nutzt die Claude API mit deinem eigenen API-Schlüssel. Pro Mahlzeit werden <b>nur das Foto und die Beschreibung</b> an Anthropic gesendet – keine Knie-, Trainings- oder Garmin-Daten. Kosten: ca. 1–3 Cent pro Foto, abgerechnet über dein API-Konto.</p>
+    <details ${aiAuth(S.meta) ? '' : 'open'}>
+      <summary><b>Automatische Schätzung (Claude)</b> ${aiReady() ? `<span class="ok-badge">aktiv${aiAuth(S.meta).mode === 'proxy' ? ' · über Proxy' : ''}</span>` : '<span class="muted small">nicht aktiv</span>'}</summary>
+      <p class="small">Die Schätzung nutzt die Claude API mit deinem eigenen Zugang (API-Schlüssel oder eigener Proxy). Pro Mahlzeit werden <b>nur das Foto und die Beschreibung</b> an Anthropic gesendet – keine Knie-, Trainings- oder Garmin-Daten. Kosten: ca. 1–3 Cent pro Foto, abgerechnet über dein API-Konto.</p>
       <p class="small muted">Schlüssel erstellen: console.anthropic.com → API Keys (eigenes Konto, Guthaben aufladen). Der Schlüssel bleibt nur auf diesem Gerät und wird nicht ins Backup geschrieben.</p>
       <details class="keysafe">
         <summary class="small"><b>Wie sicher ist der Schlüssel hier?</b></summary>
@@ -393,12 +393,22 @@ async function draw() {
           <li>• Bei Verdacht den Schlüssel in der Console <b>sofort löschen</b> und einen neuen anlegen.</li>
           <li>• Gerät mit Code/Face ID sperren; den Schlüssel hier entfernen, wenn du die Schätzung nicht brauchst.</li>
         </ul>
-        <p class="small muted"><b>Sicherere Alternative (nicht eingebaut):</b> ein kleiner eigener Server als Vermittler (z. B. Cloudflare Worker), der den Schlüssel geheim hält. Die App schickt Foto und Beschreibung dann an diesen Server statt direkt an Anthropic. Nachteil: Er muss eingerichtet, abgesichert (eigenes Zugangstoken) und betrieben werden, und die Essensdaten laufen über ihn. Details im README.</p>
+        <p class="small"><b>Sicherere Alternative: eigener Proxy.</b> Ein kleiner Vermittler (Cloudflare Worker, Vorlage <code>proxy-worker.js</code>) hält den echten Schlüssel geheim. Auf diesem Gerät liegen dann nur Proxy-Adresse und ein eigenes App-Token, das nur die Nährwert-Schätzung erlaubt und sich jederzeit austauschen lässt. Nachteil: Er muss einmal eingerichtet werden, und Foto + Beschreibung laufen über ihn. Anleitung im README.</p>
       </details>
+      ${aiAuth(S.meta)?.mode === 'proxy' ? '<p class="small ok-text">Proxy ist eingerichtet und wird verwendet. Ein API-Schlüssel auf diesem Gerät ist dafür nicht nötig.</p>' : `
       <label class="lbl" for="aikey">API-Schlüssel</label>
-      <input id="aikey" type="password" autocomplete="off" placeholder="${S.meta.aiKey ? '•••••••• gespeichert' : 'sk-ant-…'}">
+      <input id="aikey" type="password" autocomplete="off" placeholder="${S.meta.aiKey ? '•••••••• gespeichert' : 'sk-ant-…'}">`}
       <label class="check"><input type="checkbox" id="aion" ${S.meta.aiEnabled !== false ? 'checked' : ''}> Nach dem Speichern automatisch schätzen</label>
       <div class="row wrap"><button class="btn sm" id="aisave">Speichern</button>${S.meta.aiKey ? '<button class="btn danger sm" id="aidel">Schlüssel entfernen</button>' : ''}</div>
+      <details class="gap-top" ${S.meta.aiProxyUrl ? 'open' : ''}>
+        <summary class="small"><b>Eigener Proxy</b> <span class="muted">(optional, sicherer)</span></summary>
+        <label class="lbl" for="aiproxy">Proxy-Adresse</label>
+        <input id="aiproxy" type="url" inputmode="url" autocomplete="off" placeholder="https://dein-worker.dein-name.workers.dev" value="${esc(S.meta.aiProxyUrl || '')}">
+        <label class="lbl" for="aitoken">App-Token</label>
+        <input id="aitoken" type="password" autocomplete="off" placeholder="${S.meta.aiProxyToken ? '•••••••• gespeichert' : 'dein APP_TOKEN aus dem Worker'}">
+        <p class="small muted">Adresse und Token bleiben nur auf diesem Gerät und kommen nicht ins Backup.</p>
+        <div class="row wrap"><button class="btn sm" id="proxysave">Proxy speichern</button>${S.meta.aiProxyUrl ? '<button class="btn danger sm" id="proxydel">Proxy entfernen</button>' : ''}</div>
+      </details>
     </details>
   </section>
 
@@ -510,7 +520,7 @@ async function runEstimate(meal) {
   redrawIfVisible(meal.date);
   try {
     const blob = meal.photoId != null ? (await getPhoto(meal.photoId))?.blob : null;
-    const est = await estimateMeal({ blob, desc: meal.desc, type: meal.type }, S.meta.aiKey);
+    const est = await estimateMeal({ blob, desc: meal.desc, type: meal.type }, aiAuth(S.meta));
     const cur = S.meals.find((x) => x.id === meal.id);
     if (cur) {
       await saveMeal({
@@ -702,8 +712,25 @@ function bind() {
     });
   });
 
+  $('#proxysave', root).addEventListener('click', async () => {
+    const url = $('#aiproxy', root).value.trim();
+    const token = $('#aitoken', root).value.trim();
+    if (!validProxyUrl(url)) { toast('Bitte eine https-Adresse eingeben.', 'warn'); return; }
+    if (!token && !S.meta.aiProxyToken) { toast('Bitte das App-Token eintragen.', 'warn'); return; }
+    if (token && token.length < 16) { toast('Das App-Token sollte mindestens 16 Zeichen lang sein.', 'warn'); return; }
+    await setMeta('aiProxyUrl', url);
+    if (token) await setMeta('aiProxyToken', token);
+    toast('Proxy gespeichert');
+    draw();
+  });
+  $('#proxydel', root)?.addEventListener('click', async () => {
+    if (!await ask({ title: 'Proxy entfernen?', text: 'Adresse und App-Token werden von diesem Gerät gelöscht.', ok: 'Entfernen', danger: true })) return;
+    await setMeta('aiProxyUrl', null);
+    await setMeta('aiProxyToken', null);
+    draw();
+  });
   $('#aisave', root).addEventListener('click', async () => {
-    const key = $('#aikey', root).value.trim();
+    const key = $('#aikey', root)?.value.trim() || '';
     if (key && !key.startsWith('sk-ant-')) { toast('Das sieht nicht nach einem Anthropic-Schlüssel aus (sk-ant-…)', 'warn'); return; }
     if (key) await setMeta('aiKey', key);
     await setMeta('aiEnabled', $('#aion', root).checked);
