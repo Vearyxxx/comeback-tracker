@@ -93,7 +93,10 @@ let root;
 let view = 'month';
 let month = null; // 'YYYY-MM'
 let wk = null; // Montag der angezeigten Woche
-let hidden = new Set(JSON.parse(localStorage.getItem('calHidden') || '[]'));
+// Abgesichert lesen: Ein kaputter Wert darf den Start der App nicht verhindern
+let hidden = new Set((() => {
+  try { const v = JSON.parse(localStorage.getItem('calHidden') || '[]'); return Array.isArray(v) ? v.filter((x) => typeof x === 'string') : []; } catch { return []; }
+})());
 
 export function render(el, start) {
   root = el;

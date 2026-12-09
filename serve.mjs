@@ -30,4 +30,5 @@ createServer(async (req, res) => {
   } catch {
     res.writeHead(404).end('Nicht gefunden');
   }
-}).listen(PORT, () => console.log(`Comeback-Tracker läuft auf http://localhost:${PORT}`));
+// nur dieser Rechner (127.0.0.1), nicht das ganze WLAN
+}).listen(PORT, '127.0.0.1', () => console.log(`Comeback-Tracker läuft auf http://localhost:${PORT}`));

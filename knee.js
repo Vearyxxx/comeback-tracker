@@ -126,7 +126,7 @@ export function render(el) {
 function freqRows(entries, total, labelOf = (k) => k) {
   if (!entries.length) return '<p class="muted small">Noch keine Angaben im Zeitraum.</p>';
   const max = Math.max(...entries.map(([, v]) => v));
-  return `<div class="sp">${entries.map(([k, v]) => `<div class="sp-row wide"><span>${esc(labelOf(k))}</span><div class="sp-bar"><i style="width:${Math.round((v / max) * 100)}%"></i></div><b>${v}×</b></div>`).join('')}</div>
+  return `<div class="sp">${entries.map(([k, v]) => `<div class="sp-row wide"><span>${esc(labelOf(k))}</span><div class="sp-bar"><i data-w="${Math.round((v / max) * 100)}"></i></div><b>${v}×</b></div>`).join('')}</div>
     <p class="muted tiny">Anzahl Tage mit dieser Angabe (von ${total} Tagen mit Eintrag).</p>`;
 }
 
@@ -169,7 +169,7 @@ function draw() {
   <section class="card">
     <div class="row between"><h3>Phase ${phase.id}: ${esc(phase.name)}</h3><span class="band">${pp.pct}%</span></div>
     <ol class="phase-steps">${P.phases.map((p) => `<li class="${p.id === P.current ? 'on' : p.id < P.current ? 'done' : ''}" title="${esc(p.name)}">${p.id}</li>`).join('')}</ol>
-    <div class="sp-bar big"><i style="width:${pp.pct}%"></i></div>
+    <div class="sp-bar big"><i data-w="${pp.pct}"></i></div>
     <div class="kpis">
       <div><b>${pp.done}/${pp.total}</b><span>Kriterien erfüllt</span></div>
       <div><b>${pp.physioOk ? '✓' : '–'}</b><span>Okay der Physio</span></div>

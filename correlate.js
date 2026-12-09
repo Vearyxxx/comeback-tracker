@@ -194,7 +194,7 @@ function pairCard(r) {
   if (!r.enough) {
     return `<section class="card corr">${head}
       <p class="muted small">${r.constant ? `Ein Wert hat sich im Zeitraum nicht verändert (${r.n} Tage) – dann lässt sich kein Zusammenhang berechnen.` : `Noch zu wenig Daten: ${r.n} von ${MIN_PAIRS} Tagen mit beiden Werten (${esc(def.xl)} und ${esc(def.yl)}).`}</p>
-      <div class="corr-bar" aria-hidden="true"><i style="width:${Math.min(100, (r.n / MIN_PAIRS) * 100)}%"></i></div>
+      <div class="corr-bar" aria-hidden="true"><i data-w="${Math.round(Math.min(100, (r.n / MIN_PAIRS) * 100))}"></i></div>
     </section>`;
   }
   return `<section class="card corr">${head}

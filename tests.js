@@ -34,11 +34,37 @@ import {
   appleAcc, appleLine, appleFinish, appleTime, garminAcc, garminJson, garminFinish, garminActivitiesCsv, isActivityCsv, dailyCsv, planImport, possibleDuplicate,
 } from './healthimport.js';
 import { dayInfo, periodSummary } from './calendar.js';
-import { addDays, dateRange, weekStart } from './utils.js';
+import { addDays, dateRange, weekStart, esc } from './utils.js';
 import * as db from './db.js';
 import {
-  S, loadAll, saveSession, deleteSession, saveDay, listTrash, restoreFromTrash, purgeTrash,
+  S, loadAll, saveSession, deleteSession, saveDay, listTrash, restoreFromTrash, purgeTrash, saveMeal, deleteMeal, savePhysio, setMeta,
 } from './store.js';
+import {
+  cleanValue, LIMITS, validDate, checkRecord, guard, sanitizeBackup, decodeImageDataUrl, sniffImage,
+} from './validate.js';
+import { entryText } from './zip.js';
+import {
+  seal, open as openBox, newRecoveryCode, normCode, deriveKek,
+} from './crypto.js';
+import * as vault from './vault.js';
+import * as dashboard from './dashboard.js';
+import * as training from './training.js';
+import * as knee from './knee.js';
+import * as nutrition from './nutrition.js';
+import * as calendar from './calendar.js';
+import * as more from './more.js';
+
+/** Rohdaten eines Bereichs der Test-Datenbank – ohne Entschlüsselung (prüft, was wirklich gespeichert ist) */
+const rawStore = (store) => new Promise((res, rej) => {
+  const rq = indexedDB.open('comeback-tracker-test');
+  rq.onsuccess = () => {
+    const d = rq.result;
+    const r = d.transaction(store).objectStore(store).getAll();
+    r.onsuccess = () => { d.close(); res(r.result); };
+    r.onerror = () => { d.close(); rej(r.error); };
+  };
+  rq.onerror = () => rej(rq.error);
+});
 import {
   canonical, sha256, verifyChecksum, parseBackupText, validateBackup, encryptText, decryptText, readBackup,
   restoreBackup, undoRestore, getSnapshot, buildBackup, backupDue, countsOf, BackupError,
@@ -661,6 +687,9 @@ section('Datensicherung: Verschlüsselung');
   eq('verschlüsselte Sicherung wird gelesen und geprüft', [r.report.encrypted, r.data.days.length], [true, 1]);
   eq('Passwortabfrage abgebrochen → nichts passiert', await readBackup(JSON.stringify(env), async () => null), null);
   ok('zwei Verschlüsselungen desselben Inhalts sehen verschieden aus (Zufallssalz)', (await encryptText(secret, 'test-passwort-123', 1000)).data !== env.data);
+  let c3 = '';
+  try { await decryptText({ ...env, kdf: { ...env.kdf, iterations: 1e10 } }, 'test-passwort-123'); } catch (e) { c3 = e.code; }
+  eq('manipulierte Rundenzahl (Geräte-Blockade) wird abgelehnt', c3, 'damaged');
 }
 
 section('Datensicherung: Wiederherstellen & Papierkorb (Test-Datenbank)');
@@ -704,6 +733,243 @@ section('Datensicherung: Wiederherstellen & Papierkorb (Test-Datenbank)');
 
   await db.closeDb();
   await new Promise((res) => { const rq = indexedDB.deleteDatabase('comeback-tracker-test'); rq.onsuccess = rq.onerror = rq.onblocked = res; });
+}
+
+// =====================================================================
+// Sicherheit (v20) – ausschließlich künstliche Testdaten
+// =====================================================================
+const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+const XSS = '"\'><img src=x data-x onerror="window.__xssHit=(window.__xssHit||0)+1"><svg data-x onload="window.__xssHit=(window.__xssHit||0)+1">';
+
+section('Sicherheit: Eingabeprüfung & Prototype Pollution');
+{
+  const probe = JSON.parse('{"__proto__":{"polluted":1},"constructor":{"prototype":{"polluted":2}},"a":{"__proto__":{"polluted":3}},"ok":1}');
+  const problems = [];
+  const c = cleanValue(probe, problems, 'x');
+  ok('verbotene Schlüssel werden entfernt', !Object.prototype.hasOwnProperty.call(c, '__proto__') && !Object.prototype.hasOwnProperty.call(c, 'constructor') && c.ok === 1);
+  ok('… auch verschachtelt', !Object.prototype.hasOwnProperty.call(c.a, '__proto__'));
+  eq('… und gezählt', problems.forbidden, 3);
+  ok('Object.prototype bleibt sauber', ({}).polluted === undefined && Object.prototype.polluted === undefined);
+  const deep = JSON.parse(`${'{"a":'.repeat(20)}1${'}'.repeat(20)}`);
+  const p2 = [];
+  cleanValue(deep, p2);
+  ok('zu tiefe Verschachtelung erkannt', p2.some((x) => /tief/.test(x)));
+  const p3 = [];
+  cleanValue({ t: 'x'.repeat(LIMITS.str + 1) }, p3);
+  ok('zu langer Text erkannt', p3.some((x) => /zu lang/.test(x)));
+  const p4 = [];
+  cleanValue({ l: new Array(LIMITS.arr + 1).fill(0) }, p4);
+  ok('zu lange Liste erkannt', p4.some((x) => /Liste zu lang/.test(x)));
+  const p5 = [];
+  cleanValue({ d: new Date(), f: () => 1 }, p5);
+  ok('fremde Datentypen (Date, Funktion) erkannt', p5.length === 2);
+
+  ok('gültiges Datum', validDate('2026-12-09') && !validDate('2026-02-30') && !validDate('09.12.2026') && !validDate(20261209));
+  eq('Tag: Schmerz 12 ist unmöglich', checkRecord('days', { date: '2026-12-09', pain: 12 }).length, 1);
+  eq('Tag: Text statt Zahl', checkRecord('days', { date: '2026-12-09', rhr: '55' }).length, 1);
+  eq('Tag: gültig', checkRecord('days', { date: '2026-12-09', pain: 3, rhr: 55, note: 'ok' }), []);
+  ok('Training ohne Übungsliste ist ungültig', checkRecord('sessions', { id: 1, date: '2026-12-09', kind: 'strength' }).length > 0);
+  ok('Cardio ohne Cardio-Angaben ist ungültig', checkRecord('sessions', { id: 1, date: '2026-12-09', kind: 'cardio' }).length > 0);
+  ok('Satz mit Text statt Zahl ist ungültig', checkRecord('sessions', { id: 1, date: '2026-12-09', kind: 'strength', exercises: [{ sets: [{ weight: '20kg' }] }] }).length > 0);
+  ok('Mahlzeit mit negativen kcal ist ungültig', checkRecord('meals', { id: 1, date: '2026-12-09', kcal: -5 }).length > 0);
+  ok('Gewicht 900 kg ist unmöglich', checkRecord('weeks', { week: '2026-12-07', weight: 900 }).length > 0);
+  ok('Plan ohne Kennung ist ungültig', checkRecord('templates', { name: 'x' }).length > 0);
+
+  let thrown = '';
+  try { guard('days', { date: '2026-12-09', pain: 11 }); } catch (e) { thrown = e.name; }
+  eq('Speichern unmöglicher Werte wird verweigert', thrown, 'ValidationError');
+  thrown = '';
+  try { guard('meals', JSON.parse('{"date":"2026-12-09","__proto__":{"x":1}}')); } catch (e) { thrown = e.name; }
+  eq('Speichern mit verbotenem Feldnamen wird verweigert', thrown, 'ValidationError');
+  eq('undefined-Felder fallen weg wie bei JSON', guard('physio', { date: '2026-12-09', note: undefined }), { date: '2026-12-09' });
+
+  const evil = {
+    app: 'comeback-tracker', version: 2, junk: 'x',
+    days: [JSON.parse('{"date":"2026-12-08","pain":2,"__proto__":{"isAdmin":true}}')],
+    sessions: [{ id: 1, date: '2026-12-08', kind: 'activity' }], templates: [], weeks: [], progressions: [], meals: [], physio: [], meta: {}, photos: [],
+  };
+  const san = sanitizeBackup(evil);
+  ok('manipuliertes Backup: Fehler für verbotene Feldnamen', san.errors.some((x) => /verbotene/.test(x)));
+  ok('manipuliertes Backup: Training ohne Übungsliste erkannt', san.errors.some((x) => /sessions/.test(x)));
+  ok('unbekannte Felder oben werden verworfen', !('junk' in san.data) && san.notes.some((x) => /ignoriert/.test(x)));
+  let rbErr = '';
+  try { await restoreBackup(evil); } catch (e) { rbErr = e.code; }
+  eq('restoreBackup verweigert manipulierte Daten (nichts wird geschrieben)', rbErr, 'invalid');
+  let big = '';
+  try { parseBackupText(`{"app":"comeback-tracker","x":"${'a'.repeat(10)}"}`.padEnd(LIMITS.fileBytes + 10, ' ')); } catch (e) { big = e.code; }
+  eq('zu große Backup-Datei wird abgelehnt', big, 'large');
+}
+
+section('Sicherheit: Fotos im Backup');
+{
+  ok('echtes PNG wird erkannt', decodeImageDataUrl(PNG)?.type === 'image/png');
+  const svg = `data:image/svg+xml;base64,${btoa('<svg xmlns="http://www.w3.org/2000/svg" onload="alert(1)"/>')}`;
+  eq('SVG (kann Skripte enthalten) wird abgelehnt', decodeImageDataUrl(svg), null);
+  eq('HTML als Foto wird abgelehnt', decodeImageDataUrl(`data:text/html;base64,${btoa('<script>alert(1)</script>')}`), null);
+  eq('falscher Typ: HTML-Bytes als „PNG“ getarnt', decodeImageDataUrl(`data:image/png;base64,${btoa('<html><script>x</script>')}`), null);
+  eq('kaputtes Base64', decodeImageDataUrl('data:image/png;base64,@@@'), null);
+  ok('Signaturen JPEG/GIF/WebP/HEIC', sniffImage([0xff, 0xd8, 0xff, 0]) === 'image/jpeg' && sniffImage([...'GIF8'].map((c) => c.charCodeAt(0))) === 'image/gif'
+    && sniffImage([...'RIFF____WEBP'].map((c) => c.charCodeAt(0))) === 'image/webp' && sniffImage([0, 0, 0, 0, ...[...'ftypheic'].map((c) => c.charCodeAt(0))]) === 'image/heic');
+  const withSvg = {
+    app: 'comeback-tracker', version: 2, days: [], sessions: [], templates: [], weeks: [], progressions: [], meals: [], physio: [], meta: {},
+    photos: [{ id: 1, date: '2026-12-08', dataUrl: svg }],
+  };
+  ok('Backup mit SVG-„Foto“ wird blockiert', sanitizeBackup(withSvg).errors.some((x) => /kein gültiges Bild/.test(x)));
+}
+
+section('Sicherheit: ZIP-Bombe');
+{
+  // Archiv mit gefälschter Größenangabe: „size“ klein, Inhalt groß (unkomprimiert gespeichert)
+  const content = new Uint8Array(3000).fill(65);
+  const name = new TextEncoder().encode('a.json');
+  const head = new Uint8Array(30 + name.length);
+  const dv = new DataView(head.buffer);
+  dv.setUint32(0, 0x04034b50, true); dv.setUint16(26, name.length, true);
+  head.set(name, 30);
+  const file = new Blob([head, content]);
+  let msg = '';
+  try { await entryText(file, { name: 'a.json', method: 0, offset: 0, compSize: content.length, size: 10 }, 1000); } catch (e) { msg = e.message; }
+  ok('entpackte Menge wird gezählt und begrenzt', /zu groß/.test(msg));
+  eq('… normale Größe funktioniert', (await entryText(file, { name: 'a.json', method: 0, offset: 0, compSize: content.length, size: 3000 })).length, 3000);
+}
+
+section('Sicherheit: Verschlüsselung (Bausteine)');
+{
+  const dek = await crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, true, ['encrypt', 'decrypt']);
+  const rec = { date: '2026-12-09', note: 'Knie geheim ä', n: 3, img: new Blob([new Uint8Array([1, 2, 3])], { type: 'image/png' }) };
+  const box = await seal(dek, 'days', rec);
+  const ct = new TextDecoder().decode(box.ct);
+  ok('Datensatz verschlüsselt (kein Klartext)', !ct.includes('Knie') && !ct.includes('note'));
+  const back = await openBox(dek, 'days', box);
+  ok('Entschlüsseln liefert den Datensatz samt Bild zurück', back.note === rec.note && back.n === 3 && back.img instanceof Blob && (await back.img.arrayBuffer()).byteLength === 3);
+  const box2 = await seal(dek, 'days', rec);
+  ok('jede Verschlüsselung hat einen eigenen IV', !box.iv.every((b, i) => b === box2.iv[i]));
+  let swapped = false;
+  try { await openBox(dek, 'meals', box); } catch { swapped = true; }
+  ok('Datensatz lässt sich nicht in einen anderen Bereich verschieben', swapped);
+  const bad = { ...box, ct: new Uint8Array(box.ct).map((b, i) => (i === 5 ? b ^ 1 : b)).buffer };
+  let tamper = false;
+  try { await openBox(dek, 'days', bad); } catch { tamper = true; }
+  ok('veränderte verschlüsselte Daten werden erkannt (GCM)', tamper);
+  const other = await crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, true, ['encrypt', 'decrypt']);
+  let wrongKey = false;
+  try { await openBox(other, 'days', box); } catch { wrongKey = true; }
+  ok('falscher Schlüssel kann nicht entschlüsseln', wrongKey);
+  const codes = new Set(Array.from({ length: 50 }, newRecoveryCode));
+  ok('Wiederherstellungscodes: Format und Zufall', codes.size === 50 && [...codes].every((c) => /^[A-HJ-NP-Z2-9]{4}(-[A-HJ-NP-Z2-9]{1,4}){6}$/.test(c)));
+  eq('Code-Eingabe ist tolerant (klein, Leerzeichen)', normCode('ab2c-d3ef gh'), 'AB2CD3EFGH');
+  let iterErr = false;
+  try { await deriveKek('x', new Uint8Array(16), 1e9); } catch { iterErr = true; }
+  ok('manipulierte Rundenzahl wird abgelehnt', iterErr);
+}
+
+section('Sicherheit: Datentresor (Test-Datenbank)');
+{
+  await loadAll();
+  await saveDay({ date: '2026-12-08', pain: 3, note: 'Tresor-Notiz' });
+  await saveMeal({ date: '2026-12-08', type: 'Snack', desc: 'Tresor-Essen', kcal: 200 });
+  const code = await vault.enable('Test-Passwort-123');
+  const rawDays = await rawStore('days');
+  ok('nach dem Einschalten ist nichts mehr im Klartext', rawDays.every((r) => r.__vault) && !JSON.stringify(await rawStore('meals'), (k, v) => (ArrayBuffer.isView(v) || v instanceof ArrayBuffer ? 0 : v)).includes('Tresor-Essen'));
+  const hdr = JSON.stringify(await rawStore('vault'));
+  ok('Passwort und Code stehen nirgends', !hdr.includes('Test-Passwort-123') && !hdr.includes(code.replace(/-/g, '')));
+  await loadAll();
+  eq('entsperrt: Daten lesbar', [S.days['2026-12-08']?.note, S.meals.some((m) => m.desc === 'Tresor-Essen')], ['Tresor-Notiz', true]);
+  await saveDay({ date: '2026-12-09', pain: 1 });
+  ok('neue Einträge werden verschlüsselt gespeichert', (await rawStore('days')).every((r) => r.__vault));
+  await saveMeal({ ...S.meals[0], kcal: 250 });
+  await deleteMeal(S.meals[0]);
+  ok('Papierkorb ist ebenfalls verschlüsselt', (await rawStore('trash')).every((r) => r.__vault));
+  db.setDataKey(null);
+  let locked = '';
+  try { await db.getAll('days'); } catch (e) { locked = e.name; }
+  eq('gesperrt: kein Lesen möglich', locked, 'LockedError');
+  eq('falsches Passwort', await vault.unlock('falsch-falsch'), false);
+  eq('richtiges Passwort', await vault.unlock('Test-Passwort-123'), true);
+  db.setDataKey(null);
+  eq('Wiederherstellungscode', await vault.unlock(code, { withCode: true }), true);
+  await vault.changePassword('Test-Passwort-123', 'Neu-Passwort-456');
+  db.setDataKey(null);
+  eq('nach Passwortwechsel gilt nur das neue', [await vault.unlock('Test-Passwort-123'), await vault.unlock('Neu-Passwort-456')], [false, true]);
+  const code2 = await vault.newCode('Neu-Passwort-456');
+  db.setDataKey(null);
+  eq('neuer Code ersetzt den alten', [await vault.unlock(code, { withCode: true }), await vault.unlock(code2, { withCode: true })], [false, true]);
+  let offErr = false;
+  try { await vault.disable('falsch-falsch'); } catch { offErr = true; }
+  ok('Ausschalten nur mit Passwort', offErr);
+  await vault.disable('Neu-Passwort-456');
+  await loadAll();
+  ok('nach dem Ausschalten: alles wieder lesbar und unverschlüsselt', (await rawStore('days')).every((r) => !r.__vault) && S.days['2026-12-08']?.note === 'Tresor-Notiz');
+  eq('Tresor-Status aus', (await vault.status()).enabled, false);
+  await db.closeDb();
+  await db.deleteDatabase();
+  ok('Datenbank lässt sich vollständig löschen', !(await indexedDB.databases()).some((d) => d.name === 'comeback-tracker-test'));
+}
+
+section('Sicherheit: XSS mit gespeicherten Daten (Test-Datenbank)');
+{
+  window.__xssHit = 0;
+  await loadAll();
+  await saveDay({ date: T, pain: 2, note: XSS, activities: [XSS] });
+  await saveSession({ date: T, kind: 'strength', name: XSS, duration: 30, exercises: [{ exId: 'x', name: XSS, sets: [{ weight: 10, reps: 5, secs: null, pain: 1 }] }] });
+  await saveMeal({ date: T, type: XSS, desc: XSS, note: XSS, kcal: 100, items: [{ name: XSS, amount: XSS, kcal: 100 }] });
+  await savePhysio({ date: T, type: XSS, content: XSS, feedback: XSS, clearance: XSS, restrictions: XSS });
+  await setMeta('profile', XSS);
+  const views = { Verlauf: dashboard.render, Training: training.renderList, Reha: knee.render, Essen: (el) => nutrition.render(el, T), Kalender: (el) => calendar.render(el, T), Mehr: more.render };
+  const box = document.createElement('div');
+  box.hidden = true;
+  document.body.append(box);
+  let injected = 0;
+  const failed = [];
+  const shown = [];
+  for (const [name, fn] of Object.entries(views)) {
+    const el = document.createElement('div');
+    box.append(el);
+    try { await fn(el); } catch (e) { failed.push(`${name}: ${e.message}`); }
+    await new Promise((r) => setTimeout(r, 200));
+    injected += el.querySelectorAll('[data-x]').length;
+    if ((el.textContent + [...el.querySelectorAll('textarea,input')].map((i) => i.value).join('')).includes('onerror=')) shown.push(name);
+  }
+  box.remove();
+  eq('alle 6 Ansichten zeichnen fehlerfrei', failed, []);
+  // Verlauf und Kalender zeigen Namen/Notizen erst in Detailansichten – dort wurde im Browser per Klick-Test geprüft
+  ok('präparierter Text erscheint in Training, Reha, Essen, Mehr nur als Text', ['Training', 'Reha', 'Essen', 'Mehr'].every((n) => shown.includes(n)), shown.join(', '));
+  eq('kein eingeschleustes Element in 6 Ansichten', injected, 0);
+  eq('kein Schadcode ausgeführt', window.__xssHit, 0);
+  ok('esc() maskiert alle HTML-Sonderzeichen', esc('<a href="x" onclick=\'y\'>&</a>') === '&lt;a href=&quot;x&quot; onclick=&#39;y&#39;&gt;&amp;&lt;/a&gt;');
+  await db.closeDb();
+  await db.deleteDatabase();
+}
+
+section('Sicherheit: Service Worker & Content Security Policy');
+{
+  const sw = await (await fetch('./sw.js', { cache: 'no-store' })).text();
+  const assets = [...sw.matchAll(/'\.\/([\w.-]+\.(?:js|css|html|png|webmanifest))'/g)].map((m) => m[1]);
+  const missing = [];
+  for (const a of assets) if (!(await fetch(`./${a}`, { method: 'HEAD', cache: 'no-store' })).ok) missing.push(a);
+  eq('alle Offline-Dateien existieren', missing, []);
+  const html = await (await fetch('./index.html', { cache: 'no-store' })).text();
+  const mods = [...html.matchAll(/src="([\w.-]+\.js)"/g)].map((m) => m[1]);
+  ok('index.html: alle Skripte sind offline verfügbar', mods.every((m) => assets.includes(m)));
+  const appJs = await (await fetch('./app.js', { cache: 'no-store' })).text();
+  const imported = new Set();
+  const queue = ['app.js'];
+  while (queue.length) {
+    const f = queue.pop();
+    if (imported.has(f)) continue;
+    imported.add(f);
+    const src = f === 'app.js' ? appJs : await (await fetch(`./${f}`, { cache: 'no-store' })).text();
+    for (const m of src.matchAll(/(?:from|import\()\s*'\.\/([\w.-]+\.js)'/g)) queue.push(m[1]);
+  }
+  eq('jedes von der App geladene Modul ist im Offline-Cache', [...imported].filter((f) => !assets.includes(f)), []);
+  const csp = html.match(/http-equiv="Content-Security-Policy" content="([^"]+)"/)?.[1] || '';
+  ok('CSP vorhanden: keine Inline-Skripte/Styles, kein object, base-uri self', /script-src 'self';/.test(csp) && /style-src 'self';/.test(csp) && /object-src 'none'/.test(csp) && /base-uri 'self'/.test(csp) && !/unsafe/.test(csp));
+  ok('Netzwerk nur zu eigener Seite und Nährwert-Schätzung', /connect-src 'self' https:\/\/api\.anthropic\.com https:\/\/\*\.workers\.dev;/.test(csp));
+  ok('keine Inline-Skripte oder -Handler in index.html', !/<script>(?!<\/script>)|<script(?![^>]*src=)[^>]*>|\son\w+="/i.test(html));
+  const allSrc = await Promise.all(assets.filter((a) => a.endsWith('.js')).map(async (a) => [a, await (await fetch(`./${a}`, { cache: 'no-store' })).text()]));
+  eq('keine style="…"-Attribute in Vorlagen (CSP)', allSrc.filter(([, t]) => /\sstyle="/.test(t)).map(([a]) => a), []);
+  eq('keine Inline-Handler (onclick=…) in Vorlagen (CSP)', allSrc.filter(([, t]) => /\son(click|load|error|change|input|submit)="/.test(t)).map(([a]) => a), []);
+  ok('keine fremden Skripte/CDNs', !/<script[^>]+src="https?:/i.test(html) && !allSrc.some(([, t]) => /import[^;]*['"]https?:/.test(t)));
 }
 
 // ---------- Ausgabe ----------

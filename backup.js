@@ -4,10 +4,11 @@
 
 import * as db from './db.js';
 import { S, loadAll, setMeta, getPhotos } from './store.js';
-import { isoDate, blobToDataUrl, dataUrlToBlob } from './utils.js';
+import { isoDate, blobToDataUrl } from './utils.js';
+import { sanitizeBackup, decodeImageDataUrl, LIMITS } from './validate.js';
 
 export const FORMAT = 2;            // 1 = alte Sicherungen ohne Prüfsumme (werden weiter gelesen)
-export const PBKDF2_ITER = 310000;  // Empfehlung OWASP für PBKDF2-SHA256
+export const PBKDF2_ITER = 600000;  // Empfehlung OWASP (2023) für PBKDF2-SHA256; ältere Sicherungen (310 000) bleiben lesbar
 export const PAYLOAD = ['days', 'sessions', 'templates', 'weeks', 'progressions', 'meals', 'physio', 'meta', 'photos'];
 const LIST = PAYLOAD.filter((k) => k !== 'meta');
 // Gerätebezogen: kommt nie ins Backup und wird beim Wiederherstellen nicht überschrieben
@@ -107,8 +108,11 @@ export async function encryptText(text, password, iterations = PBKDF2_ITER) {
 export async function decryptText(env, password) {
   let key;
   let pt;
+  // Manipulierte Rundenzahl (z. B. 10 Milliarden) würde das Gerät minutenlang blockieren
+  const it = env?.kdf?.iterations;
+  if (!Number.isInteger(it) || it < 1000 || it > 5e6) throw new BackupError('damaged', 'Die verschlüsselte Datei hat ungültige Schlüssel-Parameter.');
   try {
-    key = await deriveKey(password, fromB64(env.kdf.salt), env.kdf.iterations);
+    key = await deriveKey(password, fromB64(env.kdf.salt), it);
   } catch {
     throw new BackupError('damaged', 'Die verschlüsselte Datei ist unvollständig oder beschädigt.');
   }
@@ -134,6 +138,7 @@ export async function exportBackup({ withPhotos = true, password = null } = {}) 
 /** Text → Objekt. Erkennt leere, abgeschnittene, fremde und zu neue Dateien. */
 export function parseBackupText(text) {
   if (!text || !text.trim()) throw new BackupError('empty', 'Die Datei ist leer.');
+  if (text.length > LIMITS.fileBytes) throw new BackupError('large', 'Die Datei ist zu groß für eine Sicherung dieser App.');
   let obj;
   try {
     obj = JSON.parse(text);
@@ -237,11 +242,15 @@ export async function readBackup(text, getPassword) {
     obj = parseBackupText(await decryptText(obj, pw));
   }
   const report = validateBackup(obj);
-  report.checksum = await verifyChecksum(obj);
+  report.checksum = await verifyChecksum(obj); // auf den Originaldaten, vor dem Bereinigen
   if (report.checksum === 'mismatch') report.errors.unshift('Prüfsumme stimmt nicht: Die Datei wurde verändert oder ist beschädigt.');
+  // Zentrale Prüfung (validate.js): Typen, Grenzen, verbotene Feldnamen, echte Bilder
+  const san = sanitizeBackup(obj);
+  for (const e of san.errors) if (!report.errors.includes(e)) report.errors.push(e);
+  report.warnings.push(...san.notes);
   report.encrypted = encrypted;
   report.exportedAt = obj.exportedAt || null;
-  return { data: obj, report };
+  return { data: san.data || obj, report };
 }
 
 // ---------- Wiederherstellen ----------
@@ -251,10 +260,16 @@ const stripDevice = (metaRows) => metaRows.filter((m) => !DEVICE_META.includes(m
  * Ersetzt alle Daten in EINER Transaktion. Vorher wird der bisherige Stand als Sicherheitskopie
  * (ohne API-Schlüssel) im Papierkorb abgelegt – „Wiederherstellung rückgängig machen“ ist damit möglich.
  */
-export async function restoreBackup(data) {
+export async function restoreBackup(input) {
+  // Letzte Schutzstufe: auch direkt übergebene Daten laufen durch die zentrale Prüfung
+  const san = sanitizeBackup(input);
+  if (!san.data || san.errors.length) throw new BackupError('invalid', `Sicherung ungültig: ${san.errors[0] || 'unbekannter Fehler'}`);
+  const data = san.data;
   const photos = [];
   for (const p of data.photos || []) {
-    photos.push({ id: p.id, date: p.date, added: p.added, ...(p.kind ? { kind: p.kind } : {}), blob: await dataUrlToBlob(p.dataUrl) });
+    const img = decodeImageDataUrl(p.dataUrl);
+    if (!img) throw new BackupError('invalid', 'Ein Foto im Backup ist kein gültiges Bild.');
+    photos.push({ id: p.id, date: p.date, added: p.added, ...(p.kind ? { kind: p.kind } : {}), blob: new Blob([img.bytes], { type: img.type }) });
   }
   const device = DEVICE_META.filter((k) => S.meta[k] != null && k !== 'lastBackup').map((k) => ({ key: k, value: S.meta[k] }));
   const meta = Object.entries(data.meta || {}).filter(([k]) => !DEVICE_META.includes(k)).map(([key, value]) => ({ key, value }));

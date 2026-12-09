@@ -173,7 +173,7 @@ export function waterCardHtml(date) {
   const pct = goal && w ? Math.min(100, Math.round((w / goal) * 100)) : 0;
   return `<section class="card water" id="water">
     <div class="row between"><h3>💧 Trinken</h3><span class="muted small">${w != null ? `${fmtNum(w / 1000, 2)} l` : 'noch nichts'}${goal ? ` von ${fmtNum(goal / 1000, 1)} l` : ''}</span></div>
-    ${goal ? `<div class="wk-bar"><span style="width:${pct}%"></span></div>` : ''}
+    ${goal ? `<div class="wk-bar"><span data-w="${pct}"></span></div>` : ''}
     <div class="row wrap gap-top">
       ${[250, 330, 500].map((ml) => `<button class="btn ghost sm" data-water="${ml}">+${ml} ml</button>`).join('')}
       ${w ? '<button class="btn ghost sm" data-water="-250" aria-label="250 ml abziehen">−250</button>' : ''}

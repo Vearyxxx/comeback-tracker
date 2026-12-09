@@ -180,7 +180,7 @@ function draw() {
     <textarea id="note" rows="3" placeholder="optional">${esc(d.note || '')}</textarea>
   </section>
 
-  <section class="card" id="garmin" style="scroll-margin-top: 70px">
+  <section class="card" id="garmin">
     <h3>Gesundheitswerte <span class="muted small">alle optional</span></h3>
     <div class="grid2">
       ${numField('rhr', `Ruhepuls <span class="muted">(bpm)</span>${srcTag(d, 'rhr')}`, '', d.rhr)}

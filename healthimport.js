@@ -459,6 +459,8 @@ async function readFile(file, from, progress) {
     throw new Error('Im ZIP wurde weder ein Apple-Health-Export (export.xml) noch ein Garmin-Datenexport (DI_CONNECT) gefunden.');
   }
   if (name.endsWith('.xml')) return readAppleStream(file.stream(), file.size, from, progress);
+  // JSON/CSV werden komplett gelesen → Größe begrenzen (Apple-XML läuft zeilenweise und braucht das nicht)
+  if (file.size > 200e6) throw new Error('Die Datei ist zu groß (über 200 MB). Bitte den ZIP-Export verwenden.');
   if (name.endsWith('.json')) {
     const acc = garminAcc(from);
     garminJson(acc, JSON.parse(await file.text()));

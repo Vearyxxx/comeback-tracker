@@ -2,16 +2,26 @@
 // Strategie "stale-while-revalidate": sofort aus dem Cache, im Hintergrund aktualisieren.
 // Nach einem Update siehst du die neue Version beim übernächsten Öffnen.
 // Für ein sofortiges, sauberes Update: VERSION erhöhen.
+//
+// Sicherheit:
+//  - Im Cache liegen ausschließlich die App-Dateien aus ASSETS – nie Gesundheitsdaten (die liegen nur in IndexedDB).
+//  - Nur eigene Adresse, nur GET, nur vollständige Antworten (Status 200, Typ "basic", keine Weiterleitung).
+//  - Alte Caches werden beim Aktivieren gelöscht; die Datenbank wird vom Service Worker nie angefasst.
 
-const VERSION = 'v19';
+const VERSION = 'v20';
 const CACHE = `comeback-${VERSION}`;
 const ASSETS = [
   './',
   './index.html',
   './manifest.webmanifest',
+  './theme.js',
   './app.css',
   './app.js',
   './db.js',
+  './crypto.js',
+  './vault.js',
+  './validate.js',
+  './wipe.js',
   './utils.js',
   './logic.js',
   './store.js',
@@ -44,6 +54,7 @@ const ASSETS = [
   './icon-192.png',
   './icon-512.png',
 ];
+const ALLOWED = new Set(ASSETS.map((a) => new URL(a, self.location).pathname));
 
 self.addEventListener('install', (e) => {
   // cache: 'reload' umgeht den Browser-Cache (GitHub Pages: 10 min), damit eine neue Version wirklich neue Dateien bekommt
@@ -60,19 +71,27 @@ self.addEventListener('activate', (e) => {
   );
 });
 
+const cacheable = (res) => res && res.ok && res.status === 200 && res.type === 'basic' && !res.redirected;
+
 self.addEventListener('fetch', (e) => {
   const req = e.request;
-  if (req.method !== 'GET' || new URL(req.url).origin !== location.origin) return;
+  if (req.method !== 'GET') return;
+  const url = new URL(req.url);
+  if (url.origin !== location.origin) return;
+  const isNav = req.mode === 'navigate';
+  // Alles außerhalb der App-Dateien (z. B. tests.html, README) normal aus dem Netz – nicht zwischenspeichern
+  if (!ALLOWED.has(url.pathname)) return;
+  const key = isNav ? './index.html' : req;
   e.respondWith(
     caches.open(CACHE).then(async (cache) => {
-      const cached = await cache.match(req, { ignoreSearch: true });
+      const cached = await cache.match(key, { ignoreSearch: true });
       // Seitenaufrufe (mode "navigate") dürfen nicht mit Optionen neu gebaut werden → über die URL laden
-      const network = fetch(req.mode === 'navigate' ? req.url : req, { cache: 'no-cache' })
-        .then((res) => { if (res.ok) cache.put(req, res.clone()); return res; })
+      const network = fetch(isNav ? new URL('./index.html', self.location).href : req, { cache: 'no-cache' })
+        .then((res) => { if (cacheable(res)) cache.put(key, res.clone()); return res; })
         .catch(() => null);
       if (cached) { e.waitUntil(network); return cached; }
       const res = await network;
-      return res || (req.mode === 'navigate' ? cache.match('./index.html') : Response.error());
+      return res || Response.error();
     }),
   );
 });

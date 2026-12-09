@@ -97,8 +97,12 @@ export function renderEditor(el, { tplId, id }) {
     const s = S.sessions.find((x) => x.id === id);
     if (!s) { root.innerHTML = '<p class="card">Einheit nicht gefunden.</p>'; return; }
     draft = structuredClone(s);
+    // Robust gegen unvollständige Datensätze (z. B. aus alten oder fremden Backups)
+    if (draft.kind === 'cardio') draft.cardio = draft.cardio && typeof draft.cardio === 'object' ? draft.cardio : { minutes: null, mode: null, intervals: '', avgHr: null, pain: null };
+    else if (!Array.isArray(draft.exercises)) draft.exercises = [];
     // beim Bearbeiten 1 leere Zeile pro fehlendem Soll-Satz ergänzen
     for (const e of draft.exercises || []) {
+      if (!Array.isArray(e.sets)) e.sets = [];
       while (e.sets.length < (e.target?.sets || 0)) e.sets.push(emptySet());
     }
     if (draft.kind === 'strength') addMissingExercises(draft);

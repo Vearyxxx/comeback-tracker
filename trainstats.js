@@ -277,7 +277,7 @@ function calendarCard(today) {
   const inMonth = S.sessions.filter((s) => s.date.startsWith(calMonth));
   const mins = sum(inMonth.map(sessMin).filter(nn));
   return `<section class="card">
-    <div class="row between"><button class="btn ghost sm" data-cal="-1" aria-label="Vormonat">‹</button><h3 class="center grow" style="margin:0">${esc(monthName)}</h3><button class="btn ghost sm" data-cal="1" aria-label="Folgemonat" ${calMonth >= today.slice(0, 7) ? 'disabled' : ''}>›</button></div>
+    <div class="row between"><button class="btn ghost sm" data-cal="-1" aria-label="Vormonat">‹</button><h3 class="center grow m0">${esc(monthName)}</h3><button class="btn ghost sm" data-cal="1" aria-label="Folgemonat" ${calMonth >= today.slice(0, 7) ? 'disabled' : ''}>›</button></div>
     <div class="cal">
       ${DOW.map((d) => `<span class="cal-h">${d}</span>`).join('')}
       ${'<span></span>'.repeat(lead)}

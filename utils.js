@@ -159,6 +159,3 @@ export async function resizeImage(file, max = 1280) {
   return new Promise((r) => c.toBlob(r, 'image/jpeg', 0.8));
 }
 
-export async function dataUrlToBlob(url) {
-  return (await fetch(url)).blob();
-}

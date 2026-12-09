@@ -76,3 +76,61 @@ Fazit: Auch nach Jahren der Nutzung bleibt die App flüssig.
 
 1. Nach dem Update einmal **Mehr → Datensicherung → Backup speichern** (am besten verschlüsselt).
 2. Auf dem iPhone kurz: Tages-Check ausfüllen, ein Training speichern, helles Design ansehen.
+
+---
+
+# Testbericht – Sicherheits-Update (v20)
+
+## Automatische Tests: 319 von 319 bestanden
+
+Neu (74 Tests), alle mit künstlichen Daten in einer eigenen Test-Datenbank, die danach gelöscht wird:
+
+| Bereich | Geprüft |
+|---|---|
+| Eingabeprüfung | `__proto__`/`constructor` werden entfernt (auch verschachtelt), `Object.prototype` bleibt sauber; zu tief, zu lang, fremde Typen; unmögliche Werte (Schmerz 12, Gewicht 900 kg, negative kcal); Speichern wird verweigert |
+| Manipuliertes Backup | wird vor dem Schreiben abgelehnt, nichts geändert; zu große Datei abgelehnt; unbekannte Felder verworfen |
+| Fotos | SVG, HTML, als PNG getarntes HTML und kaputtes Base64 werden abgelehnt; JPEG/PNG/GIF/WebP/HEIC an der Signatur erkannt |
+| ZIP-Bombe | entpackte Menge wird mitgezählt und begrenzt |
+| Verschlüsselung | kein Klartext, eigener IV je Datensatz, Verschieben in anderen Bereich und Veränderung werden erkannt, falscher Schlüssel scheitert, manipulierte Rundenzahl abgelehnt |
+| Datentresor | Einschalten verschlüsselt alles; Passwort/Code nirgends gespeichert; gesperrt kein Lesen; falsches/richtiges Passwort; Code; Passwortwechsel; neuer Code ersetzt alten; Ausschalten nur mit Passwort und ohne Datenverlust |
+| XSS | präparierter Text in allen Feldern, 6 Ansichten: kein eingeschleustes Element, kein Code ausgeführt |
+| CSP & Offline | CSP ohne `unsafe-*`; keine Inline-Skripte, -Handler oder `style=""`; jedes geladene Modul im Offline-Cache |
+
+## Von Hand im Browser (Handy-Breite, mit 4 Monaten künstlicher Daten)
+
+| Ablauf | Ergebnis |
+|---|---|
+| XSS-Klick-Test: präparierter Text in allen Feldern, 24 Ansichten + Knöpfe auf 11 Ansichten | ✅ nichts ausgeführt (dabei 1 Absturz bei Training ohne Übungsliste gefunden und behoben) |
+| CSP: 17 Ansichten mit Daten ohne Verstoß; Inline-Skript, `onerror`, `javascript:`, Inline-Style, Fetch zu fremder Seite werden blockiert | ✅ |
+| Tresor einschalten über *Mehr* (Code-Anzeige, „weiter“ erst nach Haken) – 331 Einträge in 0,1 s verschlüsselt, 0 im Klartext | ✅ |
+| Neu laden → Sperrbildschirm, Tab-Leiste weg; falsches Passwort → „Passwort falsch.“; richtiges → alle Daten da | ✅ |
+| Mit Tresor: Speichern, Löschen, Papierkorb, Backup erstellen/einspielen, Sicherheitskopie | ✅ |
+| Alle Daten löschen: Datenbank, localStorage, sessionStorage, Cache, Service Worker weg | ✅ |
+| Offline (Server aus) mit v20: alle Ansichten laden | ✅ |
+| Hell/Dunkel, 15 Ansichten ohne Konsolenfehler | ✅ |
+
+## Grenzen (ehrlich)
+
+- **Nicht auf echtem iPhone getestet.** Sichtschutz im App-Umschalter, automatische Sperre nach Hintergrund und
+  Safari-Speicherverhalten bitte mit dem Plan unten prüfen.
+- Fehlende HTTP-Header (frame-ancestors, nosniff, Permissions-Policy) lassen sich auf GitHub Pages nicht setzen.
+
+## Testplan für dein iPhone (ca. 15 Minuten)
+
+**Vorher:** *Mehr → Datensicherung → Backup speichern* und in „Dateien“ ablegen.
+
+1. **Update laden:** App vom Home-Bildschirm öffnen, schließen, erneut öffnen. Unter *Mehr* erscheint „Datenschutz & Sperre“.
+2. **Tresor einschalten:** *Datentresor einschalten …* → Passwort zweimal → Code erscheint. Code **aufschreiben oder in den
+   Passwort-Manager** kopieren → Haken → weiter. Prüfen: Alle Einträge noch da.
+3. **Sperre beim Neustart:** App im App-Umschalter wegwischen, neu öffnen → Sperrbildschirm. Einmal falsches Passwort
+   (Fehlermeldung), dann richtiges.
+4. **Sichtschutz:** App offen lassen, nach oben wischen in den App-Umschalter → Vorschau zeigt nur 🔒, keine Daten.
+5. **Automatische Sperre:** *1 min* wählen, App 2 Minuten im Hintergrund lassen, zurückkehren → Sperrbildschirm.
+   Danach wieder *5 min* einstellen.
+6. **Code testen:** *Jetzt sperren* → *Passwort vergessen? Wiederherstellungscode verwenden* → Code eingeben → entsperrt.
+7. **Alltag:** Tages-Check speichern, Training speichern, Mahlzeit mit Foto speichern → nach Sperren/Entsperren alles da.
+8. **Backup mit Tresor:** Backup speichern → Datei in „Dateien“ vorhanden.
+9. **Offline:** Flugmodus an → App öffnen, entsperren, Ansichten wechseln → funktioniert.
+10. **Nicht testen** (nur zur Info): *Alle Daten löschen* – löscht wirklich alles auf dem Gerät.
+
+Falls etwas nicht stimmt: Tresor bleibt eingeschaltet, Daten sind sicher. Mit Passwort *Tresor ausschalten* stellt den alten Zustand her.

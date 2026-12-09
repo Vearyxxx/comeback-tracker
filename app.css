@@ -991,3 +991,24 @@ svg.strip { height: auto; }
 @media (min-width: 768px) {
   .favs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 }
+
+/* ===== Sicherheit (v20): Sperrbildschirm, Sichtschutz, Wiederherstellungscode, CSP-Ersatz für Inline-Styles ===== */
+.w80 { width: 80px; }
+.m0 { margin: 0; }
+#garmin { scroll-margin-top: 70px; }
+html.locked .tabbar { display: none; }
+.lock-card { text-align: center; margin-top: 8vh; }
+.lock-card form { text-align: left; }
+.lock-card .lock-ico { font-size: 44px; line-height: 1; margin-bottom: 8px; filter: drop-shadow(0 0 12px rgba(255, 45, 149, .45)); }
+.lock-card h2 { margin: 0 0 6px; }
+.rc-code {
+  font: 600 20px/1.5 ui-monospace, "SF Mono", Menlo, Consolas, monospace; letter-spacing: .06em; text-align: center;
+  padding: 14px 10px; margin: 10px 0; border-radius: 14px; border: 1px dashed var(--accent); color: var(--text);
+  word-break: break-all; user-select: all; -webkit-user-select: all;
+}
+/* Sichtschutz: beim Wechsel in den Hintergrund keinen Inhalt im App-Umschalter zeigen */
+html.privacy body > *:not(#privacyCover) { visibility: hidden; }
+html.privacy body::after {
+  content: "🔒"; position: fixed; inset: 0; z-index: 9999; display: flex; align-items: center; justify-content: center;
+  font-size: 56px; background: var(--bg);
+}

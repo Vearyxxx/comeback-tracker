@@ -16,6 +16,8 @@ import * as calendar from './calendar.js';
 import * as correlate from './correlate.js';
 import * as timeline from './timeline.js';
 import { applyCustomCats } from './workouts.js';
+import * as vault from './vault.js';
+import { wipeEverything } from './wipe.js';
 
 // [Muster, Render-Funktion, aktiver Tab, Titel]
 const ROUTES = [
@@ -93,19 +95,78 @@ function onGlobalError(err) {
   console.error(err);
   if (Date.now() - lastErrToast < 4000) return;
   lastErrToast = Date.now();
-  toast('Etwas ist schiefgelaufen. Bitte erneut versuchen.', 'error');
+  // Prüfmeldungen (validate.js) sind verständlich formuliert und enthalten keine Gesundheitsdaten
+  toast(err?.name === 'ValidationError' ? err.message : 'Etwas ist schiefgelaufen. Bitte erneut versuchen.', 'error');
+}
+
+/**
+ * Sperrbildschirm (nur bei eingeschaltetem Datentresor). Löst auf, sobald entsperrt ist.
+ * Vor dem Entsperren ist nichts aus der Datenbank geladen – es gibt nichts anzuzeigen.
+ */
+function showLock() {
+  document.documentElement.classList.add('locked');
+  $('#title').textContent = 'Gesperrt';
+  document.title = 'Comeback-Tracker';
+  return new Promise((resolve) => {
+    const draw = (withCode) => {
+      $('#view').innerHTML = `<section class="card lock-card">
+        <div class="lock-ico" aria-hidden="true">🔒</div>
+        <h2>Daten gesperrt</h2>
+        <p class="small muted">${withCode ? 'Gib deinen Wiederherstellungscode ein (Groß-/Kleinschreibung und Bindestriche egal).' : 'Deine Daten sind auf diesem Gerät verschlüsselt. Mit deinem Passwort entsperren.'}</p>
+        <form id="lockForm" class="gap-top" autocomplete="off">
+          <label class="lbl" for="lockPw">${withCode ? 'Wiederherstellungscode' : 'Passwort'}</label>
+          <input id="lockPw" type="${withCode ? 'text' : 'password'}" ${withCode ? 'autocapitalize="characters" spellcheck="false"' : 'autocomplete="current-password"'} required>
+          <p class="small bad-text" id="lockErr" role="alert" hidden></p>
+          <button class="btn block gap-top" type="submit">Entsperren</button>
+        </form>
+        <button class="btn ghost sm gap-top" id="lockSwitch" type="button">${withCode ? 'Mit Passwort entsperren' : 'Passwort vergessen? Wiederherstellungscode verwenden'}</button>
+        <details class="gap-top"><summary class="small muted">Weder Passwort noch Code?</summary>
+          <p class="small">Ohne Passwort oder Code lassen sich die verschlüsselten Daten nicht mehr öffnen – auch nicht von jemand anderem. Du kannst alle Daten auf diesem Gerät löschen und danach ein Backup wiederherstellen.</p>
+          <button class="btn danger sm" id="lockWipe" type="button">Alle Daten auf diesem Gerät löschen …</button>
+        </details>
+      </section>`;
+      const inp = $('#lockPw');
+      inp.focus();
+      $('#lockSwitch').addEventListener('click', () => draw(!withCode));
+      $('#lockWipe').addEventListener('click', () => wipeEverything());
+      $('#lockForm').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const btn = e.currentTarget.querySelector('button[type=submit]');
+        btn.disabled = true;
+        btn.classList.add('is-busy');
+        const ok = await vault.unlock(inp.value, { withCode }).catch(() => false);
+        btn.disabled = false;
+        btn.classList.remove('is-busy');
+        if (ok) {
+          inp.value = '';
+          document.documentElement.classList.remove('locked');
+          resolve();
+          return;
+        }
+        const err = $('#lockErr');
+        err.textContent = withCode ? 'Code falsch.' : 'Passwort falsch.';
+        err.hidden = false;
+        inp.select();
+      });
+    };
+    draw(false);
+  });
 }
 
 async function init() {
   window.addEventListener('error', (e) => onGlobalError(e.error || e.message));
   window.addEventListener('unhandledrejection', (e) => onGlobalError(e.reason));
   try {
+    const st = await vault.status();
+    if (st.enabled && !st.unlocked) await showLock();
     await loadAll();
     applyCustomCats();
   } catch (err) {
-    $('#view').innerHTML = `<section class="card alert" role="alert"><h3>Daten konnten nicht geöffnet werden</h3><p class="small">Die lokale Datenbank ließ sich nicht öffnen (${esc(err.message)}). Im privaten Modus von Safari funktioniert das nicht. Bitte die App normal öffnen und neu laden.</p><button class="btn sm gap-top" onclick="location.reload()">Neu laden</button></section>`;
+    $('#view').innerHTML = `<section class="card alert" role="alert"><h3>Daten konnten nicht geöffnet werden</h3><p class="small">Die lokale Datenbank ließ sich nicht öffnen (${esc(err.message)}). Im privaten Modus von Safari funktioniert das nicht. Bitte die App normal öffnen und neu laden.</p><button class="btn sm gap-top" data-reload>Neu laden</button></section>`;
+    $('#view [data-reload]').addEventListener('click', () => location.reload());
     return;
   }
+  vault.watch();
   navigator.storage?.persist?.().catch(() => {});
   window.addEventListener('hashchange', route);
   watchA11y();
@@ -129,6 +190,12 @@ function watchA11y() {
     }
     // iPhone/iPad: Zahlenfelder öffnen die Zahlentastatur statt der vollen Tastatur
     for (const i of document.querySelectorAll('input[type=number]:not([inputmode])')) i.setAttribute('inputmode', 'decimal');
+    // Balkenbreiten: data-w statt style-Attribut (die Content Security Policy erlaubt keine Inline-Styles;
+    // Setzen über element.style ist erlaubt)
+    for (const el of document.querySelectorAll('[data-w]')) {
+      const w = `${Math.max(0, Math.min(100, Number(el.dataset.w) || 0))}%`;
+      if (el.style.width !== w) el.style.width = w;
+    }
   };
   new MutationObserver(sync).observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['class'] });
   sync();

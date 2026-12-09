@@ -120,10 +120,37 @@ räumt, sind sie weg. Deshalb regelmäßig: *Mehr → Datensicherung → Backup 
 - **Grenze**: Ob eine heruntergeladene Datei wirklich gespeichert wurde, kann eine Web-App nicht prüfen. „Letztes Backup“
   zählt ab dem Erstellen der Datei.
 
+## Datenschutz & Sperre (Datentresor)
+
+*Mehr → Datenschutz & Sperre*. Ausführlicher Bericht: `SECURITY-AUDIT.md`.
+
+- **Datentresor (optional):** verschlüsselt alle Einträge, Fotos und Einstellungen (auch den API-Schlüssel) auf dem Gerät
+  mit AES-256-GCM. Der Schlüssel entsteht aus deinem Passwort (PBKDF2, 600 000 Runden) und liegt nur im Arbeitsspeicher,
+  solange die App entsperrt ist. Das Passwort wird nirgends gespeichert.
+- **Wiederherstellungscode:** beim Einschalten angezeigt (26 Zeichen). Er öffnet die Daten, wenn das Passwort vergessen ist.
+  **Ohne Passwort und ohne Code sind die Daten nicht mehr zu öffnen** – dann bleibt nur ein Backup.
+- **Automatische Sperre** nach 1, 5 (Standard), 15 oder 30 Minuten ohne Bedienung oder im Hintergrund; *Jetzt sperren*.
+- **Sichtschutz:** Beim Wechsel in den Hintergrund wird der Bildschirm abgedeckt, damit im App-Umschalter nichts zu sehen ist.
+- **Passwort ändern, neuer Code, Tresor ausschalten** (entschlüsselt alles wieder, ohne Datenverlust) – jeweils nur mit Passwort.
+- **Face ID** wird nicht genutzt: Eine Web-App auf `github.io` kann damit nicht sicher Daten entschlüsseln (Begründung im Bericht).
+- **Backups** sind vom Tresor unabhängig: dafür beim Speichern „Mit Passwort verschlüsseln“ wählen.
+- **Alle Daten löschen** (*Mehr → Datenschutz & Sperre*, Eingabe von `LÖSCHEN`): entfernt Datenbank, Einstellungen, Offline-Cache
+  und Service Worker. Nicht erreichbar für die App: gespeicherte Backup-Dateien, kopierte Texte, Fotos in deiner Mediathek,
+  iPhone-/iCloud-Gerätebackups.
+
+### Sicher nutzen auf dem iPhone
+
+1. App **immer vom Home-Bildschirm** öffnen – Safari löscht Website-Daten sonst nach 7 Tagen ohne Nutzung.
+2. iPhone mit Code und Face ID sperren; Datentresor einschalten, Code im Passwort-Manager ablegen.
+3. Regelmäßig **verschlüsselte Backups** in „Dateien“/iCloud speichern.
+4. **Zwei-Faktor-Anmeldung bei GitHub** einschalten – wer das Konto übernimmt, könnte veränderten Code ausliefern.
+5. Eigener Proxy für die Nährwert-Schätzung muss auf `https://….workers.dev` laufen; andere Adressen blockiert die
+   Content Security Policy (bei eigener Domain `connect-src` in `index.html` ergänzen).
+
 ## Sicherheit des API-Schlüssels
 
 Ehrlich: Ein Schlüssel, den eine Web-App direkt im Browser verwendet, ist **nicht vollständig geschützt**. Er liegt
-unverschlüsselt im Browser-Speicher (IndexedDB). Wer das entsperrte Gerät hat, an die Entwicklerwerkzeuge kommt oder Code in
+im Browser-Speicher (IndexedDB) – unverschlüsselt, solange der Datentresor aus ist. Wer das entsperrte Gerät hat, an die Entwicklerwerkzeuge kommt oder Code in
 die Seite einschleust, könnte ihn lesen und auf deine Kosten nutzen. Gesundheitsdaten öffnet der Schlüssel nicht.
 Er kommt nie ins Backup und nicht in die Sicherheitskopie.
 
@@ -218,6 +245,12 @@ comeback-tracker/          (alles in einer Ebene, keine Unterordner)
 ├─ PLAN-PERFORMANCE.md     Umsetzungsplan des Performance-Updates (v19)
 ├─ zip.js                  ZIP-Leser (Streaming, lokal) für Export-Dateien
 ├─ ai.js                   Nährwert-Schätzung über die Claude API
+├─ theme.js                Design (hell/dunkel) vor dem Laden setzen (statt Inline-Skript, wegen CSP)
+├─ validate.js             Zentrale Eingabeprüfung: Grenzwerte, Schutz vor Prototype Pollution, Bildformate
+├─ crypto.js               Verschlüsselungs-Bausteine (AES-GCM, PBKDF2, Wiederherstellungscode)
+├─ vault.js                Datentresor: einschalten, entsperren, sperren, Passwort/Code, ausschalten
+├─ wipe.js                 „Alle Daten löschen“
+├─ SECURITY-AUDIT.md       Sicherheitsbericht (Befunde, Header, Entscheidungen, Restrisiken)
 └─ Bildschirme:            today, training, nutrition, dashboard, phases, week, more, common (.js)
 ```
 

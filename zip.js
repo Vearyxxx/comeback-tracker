@@ -87,9 +87,24 @@ export async function entryStream(file, entry) {
   throw new Error(`Komprimierung ${entry.method} wird nicht unterstützt (${entry.name}).`);
 }
 
-/** Eine (kleinere) Datei aus dem Archiv als Text */
-export async function entryText(file, entry) {
-  return new Response(await entryStream(file, entry)).text();
+/**
+ * Eine (kleinere) Datei aus dem Archiv als Text. Die im Archiv angegebene Größe kann gefälscht sein
+ * (ZIP-Bombe): darum wird beim Entpacken mitgezählt und bei maxBytes abgebrochen.
+ */
+export const MAX_ENTRY_TEXT = 80e6;
+export async function entryText(file, entry, maxBytes = MAX_ENTRY_TEXT) {
+  const reader = (await entryStream(file, entry)).getReader();
+  const dec = new TextDecoder();
+  let n = 0;
+  let out = '';
+  for (;;) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    n += value.byteLength;
+    if (n > maxBytes) { await reader.cancel().catch(() => {}); throw new Error(`Datei im Archiv ist zu groß (${entry.name}).`); }
+    out += dec.decode(value, { stream: true });
+  }
+  return out + dec.decode();
 }
 
 /**

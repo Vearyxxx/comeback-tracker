@@ -317,7 +317,7 @@ function formCard(today) {
     ${f.score != null ? `
     <div class="form-top">
       <div class="form-ring">${ring({ color: `pink ${band.cls}`, value: f.score, goal: 100, label: '', valHtml: `${f.score}<small>von 100</small>`, sub: '' })}</div>
-      <div class="sp">${f.parts.map((p) => `<div class="sp-row" title="${esc(p.basis)}"><span>${esc(p.label)}</span><div class="sp-bar"><i style="width:${p.score}%"></i></div><b>${p.score}</b></div>`).join('')}</div>
+      <div class="sp">${f.parts.map((p) => `<div class="sp-row" title="${esc(p.basis)}"><span>${esc(p.label)}</span><div class="sp-bar"><i data-w="${p.score}"></i></div><b>${p.score}</b></div>`).join('')}</div>
     </div>
     <details class="small"><summary>Datengrundlage</summary>
       <ul class="basis">${f.parts.map((p) => `<li><b>${esc(p.label)}</b> ${esc(p.value)} → ${p.score} <span class="muted">(${esc(p.basis)}, Gewicht ${p.w} %)</span></li>`).join('')}</ul>

@@ -361,7 +361,7 @@ async function draw() {
       <summary class="small"><b>Lebensmittel einzeln erfassen</b> <span class="muted">mit Menge und Werten</span></summary>
       <div id="bItems">${draftItems.map((it, i) => builderRow(it, i)).join('')}</div>
       ${foods.length ? `<div class="row wrap gap-top"><select id="bFood" aria-label="Gemerktes Lebensmittel"><option value="">Gemerktes Lebensmittel …</option>${foods.map((f, i) => `<option value="${i}">${esc(f.name)}</option>`).join('')}</select>
-        <input id="bGrams" inputmode="numeric" placeholder="g" aria-label="Menge in g" style="width:80px"><button class="btn ghost sm" id="bAddFood">+ Hinzufügen</button></div>` : ''}
+        <input id="bGrams" inputmode="numeric" placeholder="g" aria-label="Menge in g" class="w80"><button class="btn ghost sm" id="bAddFood">+ Hinzufügen</button></div>` : ''}
       <button class="btn ghost sm gap-top" id="bAddRow">+ Lebensmittel von Hand</button>
       ${draftItems.length ? `<div class="small gap-top" id="bSum">${sumLine(sumItems(draftItems))}</div>
         <button class="btn block gap-top" id="bSave">Als ${esc(mealType)} speichern</button>` : ''}

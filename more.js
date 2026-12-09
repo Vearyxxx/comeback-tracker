@@ -15,6 +15,8 @@ import {
 import {
   DISCLAIMER, ask, info, askPassword, openSheet,
 } from './common.js';
+import * as vault from './vault.js';
+import { wipeEverything } from './wipe.js';
 
 let root;
 
@@ -38,6 +40,7 @@ async function draw() {
   const trashN = (await listTrash().catch(() => [])).length;
 
   const theme = document.documentElement.dataset.theme || 'dark';
+  const vs = await vault.status().catch(() => ({ enabled: false }));
   root.innerHTML = `
   <a class="card linkcard" href="#/woche">⚖️ Wochen-Check: Gewicht ›</a>
 
@@ -96,6 +99,8 @@ async function draw() {
     </div>
   </section>
 
+  ${privacyCard(vs)}
+
   <a class="card linkcard" href="#/papierkorb">🗑️ Papierkorb${trashN ? ` (${trashN})` : ''} – gelöschte Einträge ${TRASH_DAYS} Tage zurückholen ›</a>
 
   <a class="card linkcard" href="#/import">⌚ Gesundheitsdaten importieren (Apple Health, Garmin, CSV) ›</a>
@@ -112,6 +117,7 @@ async function draw() {
     <p class="small muted">Alle Daten bleiben lokal auf diesem Gerät (kein Login, kein Server). Leere Felder bleiben leer und werden nicht mitgerechnet.</p>
   </section>`;
   bind();
+  bindPrivacy(vs);
 }
 
 // =====================================================================
@@ -171,6 +177,131 @@ export async function renderTrash(el) {
       toast('Papierkorb geleert');
       renderTrash(el);
     }
+  });
+}
+
+// =====================================================================
+// Datenschutz: Datentresor, Sperre, alles löschen
+// =====================================================================
+function privacyCard(vs) {
+  return `<section class="card" id="privacy">
+    <h3>Datenschutz &amp; Sperre</h3>
+    ${vs.enabled ? `
+      <p class="ok-text small">🔒 Datentresor ist eingeschaltet – alle Einträge, Fotos und Einstellungen sind auf diesem Gerät verschlüsselt (AES-256).</p>
+      <span class="lbl">Automatisch sperren nach</span>
+      <div class="seg" id="lockMin">${vault.LOCK_CHOICES.map((m) => `<button class="chip ${vs.lockMin === m ? 'on' : ''}" data-min="${m}">${m} min</button>`).join('')}</div>
+      <p class="muted tiny">Gilt für Zeit ohne Bedienung und für Zeit im Hintergrund. Beim Öffnen der App wird immer nach dem Passwort gefragt.</p>
+      <div class="row wrap gap-top">
+        <button class="btn sm" id="lockNow">Jetzt sperren</button>
+        <button class="btn ghost sm" id="pwChange">Passwort ändern</button>
+        <button class="btn ghost sm" id="newCode">Neuer Wiederherstellungscode</button>
+        <button class="btn ghost sm" id="vaultOff">Tresor ausschalten</button>
+      </div>`
+    : `
+      <p class="small">Deine Daten liegen unverschlüsselt in diesem Browser. Mit dem <b>Datentresor</b> werden alle Einträge, Fotos und Einstellungen (auch der API-Schlüssel) auf dem Gerät verschlüsselt. Die App fragt dann beim Öffnen und nach einer Pause nach deinem Passwort.</p>
+      <p class="muted tiny">Du bekommst zusätzlich einen Wiederherstellungscode. Ohne Passwort <b>und</b> Code sind die Daten nicht mehr zu öffnen. Mach vorher ein Backup.</p>
+      <button class="btn block" id="vaultOn">Datentresor einschalten …</button>`}
+    <p class="muted tiny">Beim Wechsel in den Hintergrund wird der Bildschirminhalt abgedeckt, damit er nicht im App-Umschalter erscheint.</p>
+    <details class="gap-top"><summary class="small">Alle Daten löschen</summary>
+      <p class="small">Setzt die App auf diesem Gerät vollständig zurück: alle Einträge, Fotos, Einstellungen, Papierkorb, Tresor, API-Schlüssel, Offline-Kopie. Vorher wird zweimal nachgefragt.</p>
+      <button class="btn danger sm" id="wipeAll">Alle Daten auf diesem Gerät löschen …</button>
+    </details>
+  </section>`;
+}
+
+function codeSheet(code, { title, intro, confirmText }) {
+  return new Promise((resolve) => {
+    let done = false;
+    const finish = (v) => { if (!done) { done = true; resolve(v); } };
+    const sheet = openSheet({
+      title,
+      html: `
+        <p class="small">${esc(intro)}</p>
+        <p class="rc-code" aria-label="Wiederherstellungscode">${esc(code)}</p>
+        <div class="row wrap"><button class="btn ghost sm" id="rcCopy">Kopieren</button></div>
+        <p class="muted tiny">Am besten im Passwort-Manager oder auf Papier aufbewahren – nicht im Klartext in Notizen oder Fotos. Der Code wird nur jetzt angezeigt.</p>
+        <label class="check"><input type="checkbox" id="rcOk"> Ich habe den Code sicher notiert</label>
+        <div class="row wrap gap-top"><button class="btn solid" id="rcGo" disabled>${esc(confirmText)}</button><button class="btn ghost" data-close>Abbrechen</button></div>`,
+      bind: (body, close) => {
+        $('#rcCopy', body).addEventListener('click', () => copyText(code));
+        $('#rcOk', body).addEventListener('change', (e) => { $('#rcGo', body).disabled = !e.target.checked; });
+        $('#rcGo', body).addEventListener('click', () => { finish(true); close(); });
+      },
+    });
+    // Schließen ohne Bestätigen (Abbrechen, Hintergrund, Wischen) = nein
+    const obs = new MutationObserver(() => { if (!document.querySelector('.sheet-wrap')) { obs.disconnect(); finish(false); } });
+    if (sheet !== null) obs.observe(document.body, { childList: true });
+    else finish(false);
+  });
+}
+
+function bindPrivacy(vs) {
+  $('#wipeAll', root)?.addEventListener('click', () => wipeEverything());
+  $('#vaultOn', root)?.addEventListener('click', async (e) => {
+    const btn = e.currentTarget;
+    const pw = await askPassword({
+      confirm: true,
+      title: 'Datentresor einschalten',
+      text: 'Wähle ein Passwort für diese App. Es wird nirgends gespeichert. Nimm kein Passwort, das du woanders benutzt.',
+      ok: 'Weiter',
+    });
+    if (pw == null) return;
+    const code = (await import('./crypto.js')).newRecoveryCode();
+    if (!await codeSheet(code, { title: 'Dein Wiederherstellungscode', intro: 'Mit diesem Code kommst du an deine Daten, falls du das Passwort vergisst.', confirmText: 'Jetzt verschlüsseln' })) return;
+    await busy(btn, async () => {
+      try {
+        await vault.enable(pw, code);
+        toast('Datentresor eingeschaltet – Daten verschlüsselt');
+      } catch (err) {
+        await info({ title: 'Einschalten fehlgeschlagen', text: `${err.message}\nDeine Daten wurden nicht verändert.` });
+      }
+    });
+    draw();
+  });
+  if (!vs.enabled) return;
+  $('#lockMin', root).addEventListener('click', async (e) => {
+    const b = e.target.closest('[data-min]');
+    if (!b) return;
+    await vault.setLockMinutes(Number(b.dataset.min));
+    toast(`Sperre nach ${b.dataset.min} min – gilt ab dem nächsten Öffnen`);
+    draw();
+  });
+  $('#lockNow', root).addEventListener('click', () => vault.lockNow());
+  $('#pwChange', root).addEventListener('click', async () => {
+    const cur = await askPassword({ title: 'Passwort ändern', text: 'Zuerst das aktuelle Passwort.', ok: 'Weiter' });
+    if (cur == null) return;
+    const next = await askPassword({ confirm: true, title: 'Neues Passwort', text: 'Das neue Passwort für diese App.', ok: 'Ändern' });
+    if (next == null) return;
+    try {
+      await vault.changePassword(cur, next);
+      toast('Passwort geändert');
+    } catch (err) {
+      await info({ title: 'Nicht geändert', text: err.message });
+    }
+  });
+  $('#newCode', root).addEventListener('click', async () => {
+    const pw = await askPassword({ title: 'Neuer Wiederherstellungscode', text: 'Der alte Code wird ungültig. Bitte Passwort eingeben.', ok: 'Weiter' });
+    if (pw == null) return;
+    try {
+      const code = await vault.newCode(pw);
+      await codeSheet(code, { title: 'Neuer Wiederherstellungscode', intro: 'Der alte Code gilt ab sofort nicht mehr.', confirmText: 'Fertig' });
+    } catch (err) {
+      await info({ title: 'Nicht möglich', text: err.message });
+    }
+  });
+  $('#vaultOff', root).addEventListener('click', async (e) => {
+    const btn = e.currentTarget;
+    const pw = await askPassword({ title: 'Tresor ausschalten?', text: 'Alle Daten werden wieder unverschlüsselt auf dem Gerät gespeichert. Bitte Passwort eingeben.', ok: 'Ausschalten' });
+    if (pw == null) return;
+    await busy(btn, async () => {
+      try {
+        await vault.disable(pw);
+        toast('Datentresor ausgeschaltet');
+      } catch (err) {
+        await info({ title: 'Nicht ausgeschaltet', text: `${err.message}\nDeine Daten wurden nicht verändert.` });
+      }
+    });
+    draw();
   });
 }
 

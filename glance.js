@@ -131,7 +131,7 @@ export function ring({ color, value, goal, valHtml, label, sub, sheet = false })
       <svg viewBox="0 0 100 100" role="img" aria-label="${esc(label)}: ${Math.round(p * 100)} %">
         <circle class="ring-t" cx="50" cy="50" r="${R}"/>
         <circle class="ring-p" cx="50" cy="50" r="${R}" stroke="currentColor" transform="rotate(-90 50 50)"
-          stroke-dasharray="${C.toFixed(1)}" style="stroke-dashoffset:${C.toFixed(1)}" data-off="${(C * (1 - p)).toFixed(1)}"/>
+          stroke-dasharray="${C.toFixed(1)}" stroke-dashoffset="${C.toFixed(1)}" data-off="${(C * (1 - p)).toFixed(1)}"/>
       </svg>
       <div class="ring-val">${valHtml}</div>
     </div>

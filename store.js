@@ -4,6 +4,7 @@
 import * as db from './db.js';
 import { DEFAULT_TEMPLATES, DEFAULT_PHASES, DEFAULT_PROFILE } from './logic.js';
 import { isoDate } from './utils.js';
+import { guard, cleanValue, ValidationError } from './validate.js';
 
 export const S = {
   days: {},          // { 'YYYY-MM-DD': day }
@@ -58,6 +59,7 @@ export async function loadAll() {
 
 // ---------- Mahlzeiten ----------
 export async function saveMeal(m) {
+  m = guard('meals', m);
   const id = await db.put('meals', m);
   const saved = { ...m, id };
   S.meals = S.meals.filter((x) => x.id !== id).concat(saved);
@@ -74,6 +76,7 @@ export const getPhoto = (id) => db.get('photos', id);
 
 // ---------- Physio ----------
 export async function savePhysio(p) {
+  p = guard('physio', p);
   const id = await db.put('physio', p);
   const saved = { ...p, id };
   S.physio = S.physio.filter((x) => x.id !== id).concat(saved);
@@ -95,6 +98,10 @@ export function initialPhases(today = isoDate()) {
 }
 
 export async function setMeta(key, value) {
+  if (typeof key !== 'string' || ['__proto__', 'constructor', 'prototype'].includes(key)) throw new ValidationError('Ungültiger Einstellungsname.');
+  const problems = [];
+  value = cleanValue(value, problems, key);
+  if (problems.length || problems.forbidden) throw new ValidationError(`Einstellung nicht gespeichert: ${problems[0] || 'ungültiger Feldname'}.`);
   S.meta[key] = value;
   await db.put('meta', { key, value });
 }
@@ -116,7 +123,7 @@ function cleanDay(d) {
 }
 
 export async function saveDay(day) {
-  const clean = cleanDay(day);
+  const clean = guard('days', cleanDay(day));
   if (Object.keys(clean).length === 1) {
     delete S.days[day.date];
     await db.del('days', day.date);
@@ -129,6 +136,7 @@ export async function saveDay(day) {
 
 // ---------- Trainings ----------
 export async function saveSession(s) {
+  s = guard('sessions', s);
   const id = await db.put('sessions', s);
   const saved = { ...s, id };
   S.sessions = S.sessions.filter((x) => x.id !== id).concat(saved);
@@ -142,8 +150,9 @@ export async function deleteSession(id) {
 }
 
 export async function saveTemplates(list) {
+  // erst alles prüfen, dann löschen und schreiben – eine ungültige Vorlage darf keine anderen kosten
+  list.forEach((t, i) => { t.order = i + 1; guard('templates', t); });
   await db.clear('templates');
-  list.forEach((t, i) => { t.order = i + 1; });
   for (const t of list) await db.put('templates', t);
   S.templates = structuredClone(list);
 }
@@ -155,6 +164,7 @@ export async function saveWeek(w) {
     delete S.weeks[w.week];
     await db.del('weeks', w.week);
   } else {
+    w = guard('weeks', w);
     S.weeks[w.week] = w;
     await db.put('weeks', w);
   }
@@ -165,6 +175,7 @@ export const addPhoto = (p) => db.put('photos', p);
 export const deletePhoto = (id) => db.del('photos', id);
 
 export async function addProgression(p) {
+  p = guard('progressions', p);
   const id = await db.put('progressions', p);
   S.progressions.push({ ...p, id });
 }

@@ -122,7 +122,7 @@ export async function estimateMeal(meal, access) {
       }),
     });
   } catch {
-    throw new Error(auth.mode === 'proxy' ? 'Proxy nicht erreichbar. Internet und Proxy-Adresse prüfen.' : 'Keine Verbindung. Die Schätzung braucht Internet.');
+    throw new Error(auth.mode === 'proxy' ? `Proxy nicht erreichbar. Internet und Proxy-Adresse prüfen${/\.workers\.dev$/i.test(new URL(auth.url).hostname) ? '' : ' – die Sicherheitsrichtlinie der App erlaubt nur Adressen auf .workers.dev'}.` : 'Keine Verbindung. Die Schätzung braucht Internet.');
   }
 
   if (!res.ok) {

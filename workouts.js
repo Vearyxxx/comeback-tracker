@@ -166,7 +166,7 @@ export function workoutListHtml() {
   return `
   <div class="wk-week" role="group" aria-label="Wochenziel">
     <div class="row between"><b>${weekN} von ${goal} Trainings diese Woche</b><span class="muted small">${weekN >= goal ? '🏆 geschafft' : `noch ${goal - weekN}`}</span></div>
-    <div class="wk-bar" role="progressbar" aria-valuemin="0" aria-valuemax="${goal}" aria-valuenow="${weekN}"><span style="width:${pct}%"></span></div>
+    <div class="wk-bar" role="progressbar" aria-valuemin="0" aria-valuemax="${goal}" aria-valuenow="${weekN}"><span data-w="${pct}"></span></div>
   </div>
   ${planStrip(today, ws)}
   ${used.map(({ cat, tpls }) => {
