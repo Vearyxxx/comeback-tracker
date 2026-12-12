@@ -27,11 +27,17 @@ export function suggestDays(last, today) {
   return SYNC_DAYS.find((n) => addDays(today, -n + 1) < last) || SYNC_DAYS.at(-1);
 }
 
-/** Die Frage an Claude. Enthält nur den Zeitraum, keine Gesundheitsdaten. */
+/** Die Frage an Claude. Enthält nur den Zeitraum, keine Gesundheitsdaten. from = null: alles seit Beginn der Aufzeichnung. */
 export function garminPrompt(from, to) {
-  return `Hole über den Garmin-Konnektor meine Werte vom ${from} bis ${to}. Nur lesen, bei Garmin nichts ändern.
+  const range = from ? `meine Werte vom ${from} bis ${to}` : `alle meine Werte vom ersten aufgezeichneten Tag bis ${to}`;
+  const all = from ? '' : `
+- Ersten Tag finden: get_weekly_steps mit 52 Wochen, weiter zurück, bis keine Daten mehr kommen. Nenne keine Tage davor.
+- Abfragen mit Höchstdauer in Abschnitte teilen (Schlaf und VO2max je 90 Tage). Schritte darfst du aus get_stats_range nehmen (je 28 Tage).
+- get_stats für jeden Tag abrufen, mit dem neuesten beginnen. Schaffst du nicht alle, lass die fehlenden Felder leer und schreibe unter den Codeblock, ab welchem Tag sie fehlen.
+- Wird die Antwort zu lang, teile sie in mehrere Codeblöcke, jeder mit beiden Überschriften und Spaltenzeilen.`;
+  return `Hole über den Garmin-Konnektor ${range}. Nur lesen, bei Garmin nichts ändern.
 
-Antworte ausschließlich mit einem Codeblock in genau diesem Format (Semikolon als Trennzeichen, Überschriften unverändert):
+${from ? 'Antworte ausschließlich mit einem Codeblock' : 'Antworte mit einem Codeblock'} in genau diesem Format (Semikolon als Trennzeichen, Überschriften unverändert):
 
 GARMIN-TAGE
 ${DAY_HEAD}
@@ -45,7 +51,7 @@ Regeln:
 - Ruhepuls, HRV (avg_overnight_hrv), Sleep Score und Schlafminuten (sleep_seconds / 60, ganze Zahl): get_sleep_summary_range.
 - Stress (avg_stress_level), Body Battery (body_battery_highest), Schritte (total_steps) und Aktive Minuten (moderate + vigorous_intensity_minutes): get_stats pro Tag. Für ${to} diese vier Felder leer lassen, falls der Tag noch läuft.
 - VO2max: get_vo2max_trend, nur an Tagen mit echter Messung (nicht „carried_forward“).
-- Aktivitäten: get_activities_by_date, alle Seiten. Art = type unverändert, Minuten ganzzahlig, Kilometer mit einer Nachkommastelle, Semikolons im Namen durch Komma ersetzen.`;
+- Aktivitäten: get_activities_by_date, alle Seiten. Art = type unverändert, Minuten ganzzahlig, Kilometer mit einer Nachkommastelle, Semikolons im Namen durch Komma ersetzen.${all}`;
 }
 
 /** „422“, „51,6“ → Zahl; leer → null; alles andere (z. B. „8.432“ = unklar) → NaN */

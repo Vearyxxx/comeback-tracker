@@ -586,6 +586,13 @@ section('Import: Garmin über Claude');
 
   const p = garminPrompt('2026-12-03', '2026-12-09');
   ok('Frage: Zeitraum, Format und „nichts erfinden“', p.includes('2026-12-03 bis 2026-12-09') && p.includes(DAY_HEAD) && p.includes(ACT_HEAD) && /Erfinde keine Werte/.test(p) && /Nur lesen/.test(p));
+  const pa = garminPrompt(null, '2026-12-09');
+  ok('Frage „Alles“: ohne festes Startdatum, mit Format und Regeln', /alle meine Werte/.test(pa) && !/null|undefined/.test(pa) && pa.includes(DAY_HEAD) && pa.includes(ACT_HEAD) && /Erfinde keine Werte/.test(pa) && /mit dem neuesten beginnen/.test(pa));
+  ok('Frage mit Zeitraum enthält die Zusatzregeln für „Alles“ nicht', !/Ersten Tag finden/.test(p));
+  const many = Array.from({ length: 400 }, (_, i) => `${addDays('2026-12-08', -i)};52;61;80;431;30;85;8400;;35`);
+  const ra = parseGarminReply(wrap(many), { today: '2026-12-09' });
+  eq('„Alles“: 400 Tage ohne Startgrenze gelesen', [Object.keys(ra.days).length, ra.skipped], [400, 0]);
+  eq('mehrere Codeblöcke in einem Text', Object.keys(parseGarminReply(`${wrap(['2026-12-07;52;;;;;;;;'])}\n${wrap(['2026-12-06;53;;;;;;;;'])}`, opt).days).sort(), ['2026-12-06', '2026-12-07']);
   eq('Zeitraum-Vorschlag: nie / gestern / vor 6 / vor 10 / vor 60 Tagen', [null, '2026-12-08', '2026-12-03', '2026-11-29', '2026-10-10'].map((d) => suggestDays(d, '2026-12-09')), [14, 7, 14, 14, 28]);
   eq('letzter Abgleich: nur Garmin zählt', lastSync([{ src: 'apple', to: '2026-12-09' }, { src: 'garmin', to: '2026-12-05' }, { src: 'garmin', to: '2026-12-07' }]), '2026-12-07');
 

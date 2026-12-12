@@ -489,7 +489,7 @@ async function readAppleStream(stream, size, from, progress) {
 let root;
 let range = 90;
 let pending = null;
-let gDays = null; // Zeitraum für den Garmin-Abgleich, null = Vorschlag seit dem letzten Abgleich
+let gDays = null; // Zeitraum für den Garmin-Abgleich, 0 = alles, null = Vorschlag seit dem letzten Abgleich
 
 export function render(el) {
   root = el;
@@ -507,7 +507,8 @@ function draw() {
     <h3>Garmin über Claude abgleichen</h3>
     <p class="small">Claude holt deine Werte über den Garmin-Konnektor, du fügst die Antwort hier ein.${last ? ` Letzter Stand: <b>${esc(fmtDate(last))}</b>` : ''}</p>
     <label class="lbl">Zeitraum</label>
-    <div class="seg" id="gRange">${SYNC_DAYS.map((v) => `<button class="chip ${gDays === v ? 'on' : ''}" data-r="${v}">${v} Tage</button>`).join('')}</div>
+    <div class="seg" id="gRange">${SYNC_DAYS.map((v) => `<button class="chip ${gDays === v ? 'on' : ''}" data-r="${v}">${v} Tage</button>`).join('')}<button class="chip ${gDays === 0 ? 'on' : ''}" data-r="0">Alles</button></div>
+    <p class="muted small" id="gAll" ${gDays === 0 ? '' : 'hidden'}>Einmalig für alle Garmin-Daten seit Beginn. Claude braucht dafür einige Minuten. Fehlen danach Werte, wiederhole es: Leere Felder werden ergänzt. Bei mehreren Codeblöcken jeden einzeln einfügen und übernehmen.</p>
     <p class="small gap-top"><b>1.</b> Frage kopieren und in einem neuen Claude-Chat einfügen.</p>
     <div class="row wrap"><button class="btn sm" id="gCopy">Frage kopieren</button><a class="btn ghost sm" href="https://claude.ai/new" target="_blank" rel="noopener noreferrer">Claude öffnen</a></div>
     <p class="small gap-top"><b>2.</b> Den Codeblock aus der Antwort kopieren und hier einfügen.</p>
@@ -604,10 +605,11 @@ function showPlan(result, { box = '#prev', update = $('#upd', root).checked, not
 }
 
 function bindGarmin() {
-  const start = () => addDays(isoDate(), -gDays + 1);
+  const start = () => (gDays ? addDays(isoDate(), -gDays + 1) : null); // null = alles
   const read = (text) => {
     try {
-      const r = parseGarminReply(text, { from: start(), today: isoDate(), typeLabel: garminTypeLabel });
+      // Kein Startdatum prüfen: Nach einem Neuladen (iOS, Datentresor) wäre die Auswahl zurückgesetzt und Tage gingen verloren
+      const r = parseGarminReply(text, { today: isoDate(), typeLabel: garminTypeLabel });
       const notes = [
         r.skipped ? `${r.skipped} unlesbare oder unpassende Angabe(n) wurden weggelassen.` : '',
         r.partial ? 'Schritte, Stress, Body Battery und aktive Minuten von heute fehlen noch: Sie kommen beim nächsten Abgleich, wenn der Tag vorbei ist.' : '',
@@ -624,6 +626,7 @@ function bindGarmin() {
     if (!b) return;
     gDays = Number(b.dataset.r);
     $$('#gRange .chip', root).forEach((x) => x.classList.toggle('on', x === b));
+    $('#gAll', root).hidden = gDays !== 0;
   });
   $('#gCopy', root).addEventListener('click', () => copyText(garminPrompt(start(), isoDate())));
   $('#gPaste', root).addEventListener('click', async () => {

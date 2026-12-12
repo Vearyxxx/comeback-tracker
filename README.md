@@ -265,12 +265,13 @@ comeback-tracker/          (alles in einer Ebene, keine Unterordner)
 
 *Mehr → Garmin abgleichen & Gesundheitsdaten importieren*. Voraussetzung: Der Garmin-Konnektor ist in deinem Claude-Konto verbunden.
 
-1. Zeitraum wählen (7, 14 oder 28 Tage; vorgeschlagen wird, was den letzten Abgleich abdeckt) → **Frage kopieren**.
+1. Zeitraum wählen (7, 14, 28 Tage oder **Alles**; vorgeschlagen wird, was den letzten Abgleich abdeckt) → **Frage kopieren**.
 2. In einem neuen Claude-Chat einfügen. Claude holt die Werte und antwortet mit einem Codeblock.
 3. Codeblock kopieren → in der App **Antwort einfügen** → Vorschau prüfen → übernehmen.
 
 - Übernommen werden Ruhepuls, HRV, Sleep Score, Schlafdauer, Stress, Body Battery (Höchstwert), Schritte, VO₂max, aktive Minuten und Aktivitäten.
 - Für **heute** fehlen Schritte, Stress, Body Battery und aktive Minuten, weil der Tag noch läuft. Der nächste Abgleich ergänzt sie.
+- **Alles** ist für den ersten Abgleich gedacht: alle Garmin-Daten seit Beginn der Aufzeichnung. Claude ruft dafür jeden Tag einzeln ab, das dauert einige Minuten. Kommt nicht alles auf einmal, wiederholen: leere Felder werden ergänzt. Mehrere Codeblöcke einzeln einfügen.
 - Unmögliche oder mehrdeutige Angaben werden weggelassen und gezählt, nie geraten. Passen die Spalten nicht, wird nichts übernommen.
 - Es gelten dieselben Regeln wie unten: deine eigenen Werte bleiben, nichts wird doppelt angelegt.
 - **Datenschutz:** Die Werte laufen über dein Claude-Konto (Anthropic) und den Konnektor. Die App selbst sendet nichts; in der Frage steht nur der Zeitraum.

@@ -79,7 +79,7 @@ Fazit: Auch nach Jahren der Nutzung bleibt die App flüssig.
 
 ---
 
-# Testbericht – Garmin über Claude (v21)
+# Testbericht – Garmin: Feld 
 
 **339 von 339 automatischen Tests** bestanden, davon 20 neue (künstliche Werte): Lesen der Antwort, leere Felder bleiben leer,
 unmögliche und mehrdeutige Werte, falsche Spalten, fremder Text, laufender Tag, Duplikate, eigene Werte bleiben.
