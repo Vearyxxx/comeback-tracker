@@ -103,7 +103,7 @@ async function draw() {
 
   <a class="card linkcard" href="#/papierkorb">🗑️ Papierkorb${trashN ? ` (${trashN})` : ''} – gelöschte Einträge ${TRASH_DAYS} Tage zurückholen ›</a>
 
-  <a class="card linkcard" href="#/import">⌚ Gesundheitsdaten importieren (Apple Health, Garmin, CSV) ›</a>
+  <a class="card linkcard" href="#/import">⌚ Garmin abgleichen &amp; Gesundheitsdaten importieren ›</a>
 
   <section class="card">
     <h3>Profil-Text für Claude</h3>

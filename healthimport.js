@@ -5,6 +5,7 @@
 // (Health/Activity API) sind nur für zugelassene Firmen mit eigenem Server freigegeben. Deshalb gibt es
 // hier keinen automatischen Hintergrund-Abgleich, sondern Import von Dateien, die du selbst exportierst.
 // Alles wird lokal auf dem Gerät gelesen – nichts wird hochgeladen.
+// Halbautomatisch geht es über Claude mit Garmin-Konnektor: Frage kopieren, Antwort einfügen (garminlink.js).
 //
 // Regeln: Leere Felder werden gefüllt. Von dir eingetragene Werte werden nie überschrieben.
 // Früher importierte Werte dürfen (abschaltbar) aktualisiert werden. Jeder importierte Wert merkt
@@ -13,11 +14,14 @@
 
 import { S, saveDay, setMeta } from './store.js';
 import {
-  $, $$, esc, isoDate, addDays, fmtDate, fmtNum, avg, toast, busy,
+  $, $$, esc, isoDate, addDays, fmtDate, fmtNum, avg, toast, busy, copyText,
 } from './utils.js';
 import { isZip, listZip, entryStream, entryText, forEachLine } from './zip.js';
 import { garminPreview } from './reports.js';
 import { ask } from './common.js';
+import {
+  SYNC_DAYS, lastSync, suggestDays, garminPrompt, parseGarminReply,
+} from './garminlink.js';
 
 export const FIELDS = [
   { k: 'rhr', label: 'Ruhepuls', unit: 'bpm' },
@@ -167,9 +171,9 @@ const GARMIN_TYPE = {
   indoor_cycling: 'Indoor-Rad', mountain_biking: 'Mountainbike', walking: 'Gehen', hiking: 'Wandern', strength_training: 'Krafttraining',
   lap_swimming: 'Schwimmen', open_water_swimming: 'Schwimmen', soccer: 'Fußball', yoga: 'Yoga', pilates: 'Pilates', hiit: 'HIIT',
   cardio: 'Cardio', elliptical: 'Crosstrainer', indoor_rowing: 'Rudern', rowing: 'Rudern', stair_climbing: 'Treppensteigen',
-  breathwork: 'Atemübung', other: 'Sonstiges', fitness_equipment: 'Fitnessgerät',
+  breathwork: 'Atemübung', other: 'Sonstiges', fitness_equipment: 'Fitnessgerät', indoor_cardio: 'Cardio', stop_watch: 'Aktivität (ohne Sportart)',
 };
-const garminTypeLabel = (t) => GARMIN_TYPE[t] || (t ? t.replace(/_/g, ' ') : 'Aktivität');
+export const garminTypeLabel = (t) => GARMIN_TYPE[t] || (t ? t.replace(/_/g, ' ') : 'Aktivität');
 
 function calDate(v) {
   if (typeof v === 'string') return /^\d{4}-\d{2}-\d{2}/.test(v) ? v.slice(0, 10) : null;
@@ -385,9 +389,12 @@ export function planImport(days, sessions, result, { update = true } = {}) {
     }
   }
   const known = new Set(Object.values(days).flatMap((d) => (d.ext || []).map((a) => a.id)));
+  // Dieselbe Garmin-Aktivität hat je nach Weg (CSV, Export, Claude) andere Kennungen → auch am Startzeitpunkt erkennen
+  const start = (a) => (a.src && a.time ? `${a.src}|${a.date}|${a.time}` : null);
+  const starts = new Set(Object.values(days).flatMap((d) => (d.ext || []).map(start)).filter(Boolean));
   const acts = { add: [], known: 0, maybeDup: 0 };
   for (const a of result.activities || []) {
-    if (known.has(a.id)) { acts.known++; continue; }
+    if (known.has(a.id) || starts.has(start(a))) { acts.known++; continue; }
     if (possibleDuplicate(a, sessions)) acts.maybeDup++;
     acts.add.push(a);
   }
@@ -482,19 +489,39 @@ async function readAppleStream(stream, size, from, progress) {
 let root;
 let range = 90;
 let pending = null;
+let gDays = null; // Zeitraum für den Garmin-Abgleich, null = Vorschlag seit dem letzten Abgleich
 
 export function render(el) {
   root = el;
+  gDays = null;
   draw();
 }
 
 function draw() {
   const log = S.meta.imports || [];
+  const last = lastSync(log);
+  gDays ??= suggestDays(last, isoDate());
   const nImp = Object.values(S.days).reduce((n, d) => n + Object.keys(d.src || {}).length + (d.ext || []).length, 0);
   root.innerHTML = `
+  <section class="card" id="garminLink">
+    <h3>Garmin über Claude abgleichen</h3>
+    <p class="small">Claude holt deine Werte über den Garmin-Konnektor, du fügst die Antwort hier ein.${last ? ` Letzter Stand: <b>${esc(fmtDate(last))}</b>` : ''}</p>
+    <label class="lbl">Zeitraum</label>
+    <div class="seg" id="gRange">${SYNC_DAYS.map((v) => `<button class="chip ${gDays === v ? 'on' : ''}" data-r="${v}">${v} Tage</button>`).join('')}</div>
+    <p class="small gap-top"><b>1.</b> Frage kopieren und in einem neuen Claude-Chat einfügen.</p>
+    <div class="row wrap"><button class="btn sm" id="gCopy">Frage kopieren</button><a class="btn ghost sm" href="https://claude.ai/new" target="_blank" rel="noopener noreferrer">Claude öffnen</a></div>
+    <p class="small gap-top"><b>2.</b> Den Codeblock aus der Antwort kopieren und hier einfügen.</p>
+    <button class="btn sm" id="gPaste">Antwort einfügen</button>
+    <details class="gap-top"><summary>Einfügen klappt nicht?</summary>
+      <textarea id="gText" rows="4" aria-label="Antwort von Claude einfügen" placeholder="GARMIN-TAGE …"></textarea>
+      <button class="btn ghost sm" id="gGo">Prüfen</button>
+    </details>
+    <div id="gPrev" aria-live="polite"></div>
+    <p class="muted small gap-top">Von dir eingetragene Werte werden nie überschrieben. Deine Garmin-Werte laufen dabei über dein Claude-Konto; die App selbst sendet nichts.</p>
+  </section>
+
   <section class="card">
-    <h3>Gesundheitsdaten importieren</h3>
-    <p class="small">Datei aus <b>Apple Health</b> oder <b>Garmin Connect</b> wählen. Sie wird nur auf diesem Gerät gelesen – nichts wird hochgeladen.</p>
+    <h3>Gesundheitsdaten importieren</h3>    <p class="small">Datei aus <b>Apple Health</b> oder <b>Garmin Connect</b> wählen. Sie wird nur auf diesem Gerät gelesen – nichts wird hochgeladen.</p>
     <label class="lbl">Zeitraum</label>
     <div class="seg" id="range">${[[30, '30 Tage'], [90, '90 Tage'], [365, '1 Jahr'], [0, 'Alles']].map(([v, l]) => `<button class="chip ${range === v ? 'on' : ''}" data-r="${v}">${l}</button>`).join('')}</div>
     <label class="check gap-top"><input type="checkbox" id="upd" checked> Früher importierte Werte aktualisieren</label>
@@ -541,7 +568,7 @@ function draw() {
 
   <section class="card">
     <h3>Grenzen</h3>
-    <p class="small muted">Kein automatischer Hintergrund-Abgleich: Eine Web-App darf Apple Health (HealthKit) nicht direkt lesen, und Garmin gibt seine Schnittstellen nur an zugelassene Firmen mit eigenem Server frei. Deshalb funktioniert der Import über Dateien, die du selbst exportierst. Importierte Werte sind in der App mit ihrer Quelle markiert.</p>
+    <p class="small muted">Kein automatischer Hintergrund-Abgleich: Eine Web-App darf Apple Health (HealthKit) nicht direkt lesen, und Garmin gibt seine Schnittstellen nur an zugelassene Firmen mit eigenem Server frei. Deshalb funktioniert der Import über Claude (oben) oder über Dateien, die du selbst exportierst. Importierte Werte sind in der App mit ihrer Quelle markiert.</p>
   </section>`;
   bind();
 }
@@ -562,17 +589,56 @@ function previewHtml(plan) {
   </div>`;
 }
 
-function showPlan(result) {
-  pending = planImport(S.days, S.sessions, result, { update: $('#upd', root).checked });
+function showPlan(result, { box = '#prev', update = $('#upd', root).checked, note = '' } = {}) {
+  pending = planImport(S.days, S.sessions, result, { update });
+  for (const x of ['#prev', '#gPrev']) $(x, root).innerHTML = ''; // nur eine Vorschau gleichzeitig
   const cols = result.columns ? `<p class="muted small">Erkannte Spalten: ${Object.entries(result.columns).filter(([k]) => k !== 'date').map(([k, h]) => `${esc(FIELDS.find((f) => f.k === k)?.label || k)} ← „${esc(h)}“`).join(', ') || 'keine'}</p>` : '';
-  $('#prev', root).innerHTML = cols + previewHtml(pending);
+  $(box, root).innerHTML = cols + previewHtml(pending) + note;
   $('#impGo', root)?.addEventListener('click', (e) => busy(e.currentTarget, async () => {
     const r = await applyImport(pending);
     pending = null;
     toast(`${r.values} Werte, ${r.acts} Aktivitäten übernommen`);
     draw();
-    $('#prog', root).textContent = `Fertig: ${r.values} Werte und ${r.acts} Aktivitäten übernommen.`;
+    $(box === '#gPrev' ? box : '#prog', root).textContent = `Fertig: ${r.values} Werte und ${r.acts} Aktivitäten übernommen.`;
   }));
+}
+
+function bindGarmin() {
+  const start = () => addDays(isoDate(), -gDays + 1);
+  const read = (text) => {
+    try {
+      const r = parseGarminReply(text, { from: start(), today: isoDate(), typeLabel: garminTypeLabel });
+      const notes = [
+        r.skipped ? `${r.skipped} unlesbare oder unpassende Angabe(n) wurden weggelassen.` : '',
+        r.partial ? 'Schritte, Stress, Body Battery und aktive Minuten von heute fehlen noch: Sie kommen beim nächsten Abgleich, wenn der Tag vorbei ist.' : '',
+      ].filter(Boolean);
+      showPlan(r, { box: '#gPrev', update: true, note: notes.map((n) => `<p class="muted small">${esc(n)}</p>`).join('') });
+    } catch (err) {
+      pending = null;
+      $('#prev', root).innerHTML = '';
+      $('#gPrev', root).innerHTML = `<p class="small">${esc(err.message)}</p>`;
+    }
+  };
+  $('#gRange', root).addEventListener('click', (e) => {
+    const b = e.target.closest('[data-r]');
+    if (!b) return;
+    gDays = Number(b.dataset.r);
+    $$('#gRange .chip', root).forEach((x) => x.classList.toggle('on', x === b));
+  });
+  $('#gCopy', root).addEventListener('click', () => copyText(garminPrompt(start(), isoDate())));
+  $('#gPaste', root).addEventListener('click', async () => {
+    let text;
+    try {
+      text = await navigator.clipboard.readText();
+    } catch { // nicht erlaubt oder nicht unterstützt → von Hand einfügen
+      $('#garminLink details', root).open = true;
+      $('#gText', root).focus();
+      toast('Bitte hier von Hand einfügen');
+      return;
+    }
+    read(text);
+  });
+  $('#gGo', root).addEventListener('click', () => read($('#gText', root).value));
 }
 
 function bind() {
@@ -600,6 +666,7 @@ function bind() {
     }
     e.target.value = '';
   });
+  bindGarmin();
   $('#csvGo', root).addEventListener('click', () => {
     const text = $('#csvText', root).value.trim();
     if (!text) return;

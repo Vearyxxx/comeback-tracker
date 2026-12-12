@@ -79,6 +79,17 @@ Fazit: Auch nach Jahren der Nutzung bleibt die App flüssig.
 
 ---
 
+# Testbericht – Garmin über Claude (v21)
+
+**339 von 339 automatischen Tests** bestanden, davon 20 neue (künstliche Werte): Lesen der Antwort, leere Felder bleiben leer,
+unmögliche und mehrdeutige Werte, falsche Spalten, fremder Text, laufender Tag, Duplikate, eigene Werte bleiben.
+Im Browser durchgespielt: Einfügen, Vorschau, Übernehmen, zweiter Abgleich ohne Doppelte, Schadcode im Aktivitätsnamen bleibt Text.
+
+Auf dem iPhone bitte prüfen: *Frage kopieren* → Claude → *Antwort einfügen* (iOS fragt nach „Einsetzen“). Klappt das nicht:
+*Einfügen klappt nicht?* aufklappen und von Hand einfügen. Ist der Datentresor an, kann die App beim Wechsel zu Claude sperren; danach entsperren und einfügen.
+
+---
+
 # Testbericht – Sicherheits-Update (v20)
 
 ## Automatische Tests: 319 von 319 bestanden

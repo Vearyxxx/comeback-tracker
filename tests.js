@@ -31,8 +31,11 @@ import {
   parseGrams, scaleItem, fromPer100, sumItems, kcalFrom, kcalRange, incompleteReasons, avgTotals, nutritionPeriods,
 } from './foods.js';
 import {
-  appleAcc, appleLine, appleFinish, appleTime, garminAcc, garminJson, garminFinish, garminActivitiesCsv, isActivityCsv, dailyCsv, planImport, possibleDuplicate,
+  appleAcc, appleLine, appleFinish, appleTime, garminAcc, garminJson, garminFinish, garminActivitiesCsv, isActivityCsv, dailyCsv, planImport, possibleDuplicate, garminTypeLabel,
 } from './healthimport.js';
+import {
+  DAY_HEAD, ACT_HEAD, parseGarminReply, garminPrompt, suggestDays, lastSync,
+} from './garminlink.js';
 import { dayInfo, periodSummary } from './calendar.js';
 import { addDays, dateRange, weekStart, esc } from './utils.js';
 import * as db from './db.js';
@@ -546,6 +549,51 @@ section('Import: Abgleich & Duplikate');
   const p3 = planImport(days, [], { ...res, src: 'apple' }, { update: true });
   eq('Wert aus anderer Quelle wird nicht überschrieben', [p3.per.steps.other, p3.changes.some((c) => c.k === 'steps')], [1, false]);
   ok('kein Duplikat bei anderem Tag', !possibleDuplicate({ date: '2026-12-07', min: 40 }, [{ date: '2026-12-05', kind: 'cardio', cardio: { minutes: 40 } }]));
+}
+
+section('Import: Garmin über Claude');
+{
+  const opt = { from: '2026-12-01', today: '2026-12-09', typeLabel: garminTypeLabel };
+  const wrap = (d, a = []) => `Hier sind deine Werte:\n\`\`\`\nGARMIN-TAGE\n${DAY_HEAD}\n${d.join('\n')}\nGARMIN-AKTIVITAETEN\n${ACT_HEAD}\n${a.join('\n')}\n\`\`\`\nViel Erfolg; bis bald!`;
+  const r = parseGarminReply(wrap(
+    ['2026-12-07;52;61;80;431;30;85;8400;51,64;35', '2026-12-08;;;;;;;;;', '2026-12-09;53;60;75;420;40;70;1200;;5'],
+    ['1234567890;2026-12-07;17:00;road_biking;Runde, locker;45;18.3;126;410', '1234567891;2026-12-08;08:15;stop_watch;;41;0.0;;'],
+  ), opt);
+  eq('Tageswerte gelesen', r.days['2026-12-07'], { rhr: 52, hrv: 61, sleepScore: 80, sleepMin: 431, stress: 30, bodyBattery: 85, steps: 8400, vo2max: 51.6, activeMin: 35 });
+  ok('leerer Tag bleibt leer (nichts erfunden)', !('2026-12-08' in r.days));
+  eq('heute: unvollständige Tageswerte werden nicht übernommen', [r.days['2026-12-09'], r.partial], [{ rhr: 53, hrv: 60, sleepScore: 75, sleepMin: 420 }, 4]);
+  eq('Aktivitäten gelesen', r.activities.map((a) => [a.id, a.type, a.name, a.min, a.km, a.avgHr, a.kcal]), [
+    ['garmin:1234567890', 'Radfahren', 'Runde, locker', 45, 18.3, 126, 410], ['garmin:1234567891', 'Aktivität (ohne Sportart)', '', 41, null, null, null]]);
+  eq('Text vor und nach dem Codeblock stört nicht', r.skipped, 0);
+  eq('Windows-Zeilenenden', Object.keys(parseGarminReply(wrap(['2026-12-07;52;;;;;;;;']).replace(/\n/g, '\r\n'), opt).days), ['2026-12-07']);
+
+  const bad = parseGarminReply(wrap([
+    '2026-12-07;520;61;101;9999;;;8.432;;', // unmöglich bzw. Tausenderpunkt
+    '2026-12-06;52;61',                      // Spalten fehlen
+    '2026-12-10;52;;;;;;;;',                 // Zukunft
+    '2026-11-30;52;;;;;;;;',                 // vor dem Zeitraum
+    '2026-02-30;52;;;;;;;;',
+  ], ['abc;2026-12-07;17:00;running;x;30;5;150;300']), opt);
+  eq('unmögliche und mehrdeutige Werte werden weggelassen, nicht geraten', bad.days, { '2026-12-07': { hrv: 61 } });
+  eq('… und gezählt', [bad.skipped, bad.activities.length], [9, 0]);
+
+  const fails = (t) => { try { parseGarminReply(t, opt); return 'ok'; } catch (e) { return e.message; } };
+  ok('leerer Text → klare Meldung', /kein Text/.test(fails('  ')));
+  ok('fremder Text → klare Meldung', /Keine Garmin-Werte/.test(fails('Dein Schlaf war gut.')));
+  ok('vertauschte Spalten → Abbruch statt falscher Zuordnung', /Spalten passen nicht/.test(fails(`GARMIN-TAGE\n${DAY_HEAD.replace('Ruhepuls;HRV', 'HRV;Ruhepuls')}\n2026-12-07;61;52;;;;;;;`)));
+  ok('zu langer Text wird abgelehnt', /zu lang/.test(fails('x'.repeat(200001))));
+  ok('die leere Vorlage aus der Frage liefert keine Werte', (() => { const q = parseGarminReply(garminPrompt('2026-12-01', '2026-12-09').split('\nRegeln:')[0], opt); return !Object.keys(q.days).length && !q.activities.length; })());
+
+  const p = garminPrompt('2026-12-03', '2026-12-09');
+  ok('Frage: Zeitraum, Format und „nichts erfinden“', p.includes('2026-12-03 bis 2026-12-09') && p.includes(DAY_HEAD) && p.includes(ACT_HEAD) && /Erfinde keine Werte/.test(p) && /Nur lesen/.test(p));
+  eq('Zeitraum-Vorschlag: nie / gestern / vor 6 / vor 10 / vor 60 Tagen', [null, '2026-12-08', '2026-12-03', '2026-11-29', '2026-10-10'].map((d) => suggestDays(d, '2026-12-09')), [14, 7, 14, 14, 28]);
+  eq('letzter Abgleich: nur Garmin zählt', lastSync([{ src: 'apple', to: '2026-12-09' }, { src: 'garmin', to: '2026-12-05' }, { src: 'garmin', to: '2026-12-07' }]), '2026-12-07');
+
+  const stored = { '2026-12-07': { date: '2026-12-07', rhr: 49, ext: [{ id: 'garmin:2026-12-07 17:00:12:Radfahren', src: 'garmin', date: '2026-12-07', time: '17:00' }] } };
+  const pl = planImport(stored, [], r);
+  eq('eigener Ruhepuls bleibt', pl.per.rhr.manual, 1);
+  eq('Aktivität aus früherem CSV-Import wird am Startzeitpunkt erkannt', [pl.acts.known, pl.acts.add.length], [1, 1]);
+  for (const [date, v] of Object.entries(r.days)) ok(`Tag ${date} besteht die Speicher-Prüfung`, !!guard('days', { date, ...v, ext: r.activities.filter((a) => a.date === date) }));
 }
 
 section('Trainingskalender');

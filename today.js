@@ -197,7 +197,7 @@ function draw() {
       ${d.hrvSdnn != null ? numField('hrvSdnn', `HRV SDNN <span class="muted">(ms)</span>${srcTag(d, 'hrvSdnn')}`, '', d.hrvSdnn) : ''}
     </div>
     ${d.src ? '<p class="muted small">Markierte Werte wurden importiert. Änderst du einen, gilt er als dein eigener Wert und wird bei späteren Importen nicht überschrieben.</p>' : ''}
-    <a class="small" href="#/import">⌚ Werte aus Apple Health oder Garmin importieren ›</a>
+    <a class="small" href="#/import">⌚ Garmin abgleichen oder Werte importieren ›</a>
   </section>
   <p class="muted small center">Wird automatisch auf diesem Gerät gespeichert.</p>
   <h2 class="section-title">An Claude</h2>`;

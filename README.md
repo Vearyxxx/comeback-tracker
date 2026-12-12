@@ -237,6 +237,7 @@ comeback-tracker/          (alles in einer Ebene, keine Unterordner)
 ├─ charts.js               SVG-Diagramme (Linie mit Normalbereich, Balken, Streudiagramm, Mini-Verlauf, synchronisierter Cursor)
 ├─ reports.js              Berichte, Export/Import, Spalten-Erkennung für Tageswerte-CSV
 ├─ healthimport.js         Import Apple Health / Garmin / CSV, Herkunft, Duplikat-Schutz
+├─ garminlink.js           Garmin-Abgleich über Claude: Frage erstellen, Antwort streng prüfen
 ├─ calendar.js             Trainingskalender (Monat/Woche, Tages-Detail, Ruhetage)
 ├─ backup.js               Backup mit Prüfsumme, Prüfung, Verschlüsselung, sichere Wiederherstellung, Erinnerung
 ├─ correlate.js            „Zusammenhänge“: Rangkorrelation, Wertepaare (auch Folgetag), Ernährung vs. Training
@@ -259,6 +260,21 @@ comeback-tracker/          (alles in einer Ebene, keine Unterordner)
 - Neue Trainingsart: in der App *Training → Vorlagen bearbeiten → + Kraft-/Ausdauer-Vorlage*.
 - Neue Aktivität für den Tages-Check: Liste `ACTIVITIES` in `logic.js`.
 - Neue Ansicht: neue Datei anlegen, Route in `app.js` eintragen, Datei in `sw.js → ASSETS` ergänzen.
+
+## Garmin über Claude abgleichen
+
+*Mehr → Garmin abgleichen & Gesundheitsdaten importieren*. Voraussetzung: Der Garmin-Konnektor ist in deinem Claude-Konto verbunden.
+
+1. Zeitraum wählen (7, 14 oder 28 Tage; vorgeschlagen wird, was den letzten Abgleich abdeckt) → **Frage kopieren**.
+2. In einem neuen Claude-Chat einfügen. Claude holt die Werte und antwortet mit einem Codeblock.
+3. Codeblock kopieren → in der App **Antwort einfügen** → Vorschau prüfen → übernehmen.
+
+- Übernommen werden Ruhepuls, HRV, Sleep Score, Schlafdauer, Stress, Body Battery (Höchstwert), Schritte, VO₂max, aktive Minuten und Aktivitäten.
+- Für **heute** fehlen Schritte, Stress, Body Battery und aktive Minuten, weil der Tag noch läuft. Der nächste Abgleich ergänzt sie.
+- Unmögliche oder mehrdeutige Angaben werden weggelassen und gezählt, nie geraten. Passen die Spalten nicht, wird nichts übernommen.
+- Es gelten dieselben Regeln wie unten: deine eigenen Werte bleiben, nichts wird doppelt angelegt.
+- **Datenschutz:** Die Werte laufen über dein Claude-Konto (Anthropic) und den Konnektor. Die App selbst sendet nichts; in der Frage steht nur der Zeitraum.
+- **Warum nicht automatisch?** Der Konnektor gehört zu deinem Claude-Konto, nicht zu dieser Webseite. Ein eigener Server mit deinen Garmin-Zugangsdaten wäre ein Sicherheitsrisiko.
 
 ## Gesundheitsdaten importieren (Apple Health, Garmin, CSV)
 
