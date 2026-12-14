@@ -12,9 +12,12 @@ import {
 } from './utils.js';
 import { ampel, AMPEL_LABEL } from './logic.js';
 import {
-  CATS, catOf, baseOf, isoDow, plannedOn, actCard, DOW,
+  CATS, catOf, baseOf, isoDow, plannedItems, actCard, DOW,
 } from './workouts.js';
 import { openSheet } from './common.js';
+import {
+  currentPlan, planCovers, entryHtml, bindMove,
+} from './plan.js';
 import { openPhysio } from './knee.js';
 import { rehaParts, locText, extText } from './reports.js';
 import { dayTotals } from './nutrition.js';
@@ -37,14 +40,15 @@ const hasKneeEntry = (d) => !!d && (d.pain != null || d.swelling != null || d.li
 
 /**
  * Alles zu einem Tag (rein, getestet).
- * @param data { days, sessions, physio, templates, today }
+ * @param data { days, sessions, physio, templates, plan, today }
  */
 export function dayInfo(date, data) {
-  const { days = {}, sessions = [], physio = [], templates = [], today = isoDate() } = data;
+  const { days = {}, sessions = [], physio = [], templates = [], plan = null, today = isoDate() } = data;
   const d = days[date] || null;
   const sess = sessions.filter((s) => s.date === date);
-  const planned = templates.filter((t) => plannedOn(t, date) && !sess.some((s) => s.tplId === t.id))
-    .map((t) => ({ id: t.id, name: t.name, cat: catOf(t) }));
+  const items = plannedItems(date, templates, plan);
+  const planned = items.filter((t) => !sess.some((s) => s.tplId === t.id));
+  const planRest = planCovers(plan, date) && !items.length && date >= today && !sess.length; // Pause laut Plan
   const phys = physio.filter((p) => p.date === date).sort((a, b) => ((a.time || '') < (b.time || '') ? -1 : 1));
   // „Nächster Termin“ aus einem früheren Eintrag – nur zeigen, solange für den Tag kein eigener Eintrag existiert
   const physNext = phys.length ? [] : physio.filter((p) => p.nextDate === date);
@@ -61,7 +65,7 @@ export function dayInfo(date, data) {
   if (acts.length || ext.length) markers.push('act');
   if (rest) markers.push('rest');
   if (planned.length && date >= today) markers.push('plan');
-  return { date, future: date > today, today: date === today, day: d, sessions: sess, planned, physio: phys, physioNext: physNext, knee, acts, ext, rest, markers };
+  return { date, future: date > today, today: date === today, day: d, sessions: sess, planned, planRest, physio: phys, physioNext: physNext, knee, acts, ext, rest, markers };
 }
 
 /** Zusammenfassung über mehrere Tage (rein, getestet) */
@@ -84,7 +88,7 @@ export function periodSummary(infos) {
   return out;
 }
 
-const dataNow = () => ({ days: S.days, sessions: S.sessions, physio: S.physio || [], templates: S.templates, today: isoDate() });
+const dataNow = () => ({ days: S.days, sessions: S.sessions, physio: S.physio || [], templates: S.templates, plan: currentPlan(), today: isoDate() });
 
 // =====================================================================
 // Seite #/kalender
@@ -186,6 +190,7 @@ function ariaDay(i) {
   if (i.acts.length || i.ext.length) p.push('Aktivitäten');
   if (i.rest) p.push('Ruhetag');
   if (i.planned.length && !i.future && !i.today) { /* vergangene Pläne nicht als Vorwurf vorlesen */ } else if (i.planned.length) p.push(`geplant: ${i.planned.map((x) => x.name).join(', ')}`);
+  if (i.planRest) p.push('Pause laut Plan');
   if (p.length === 1) p.push('kein Eintrag');
   return p.join(', ');
 }
@@ -230,7 +235,8 @@ function weekLines(i) {
     for (const a of i.ext) L.push(`<span class="cw-l"><i class="mk m-act"></i>${esc(extText(a))}</span>`);
   }
   if (i.rest && show('rest')) L.push(`<span class="cw-l"><i class="mk m-rest ${i.rest}"></i>${i.rest === 'marked' ? 'Ruhetag' : '<span class="muted">kein Training eingetragen</span>'}</span>`);
-  if (i.planned.length && !i.sessions.length && (i.future || i.today) && show('plan')) L.push(`<span class="cw-l"><i class="mk m-plan"></i><span class="muted">geplant: ${esc(i.planned.map((x) => x.name).join(', '))}</span></span>`);
+  if (i.planned.length && (!i.sessions.length || i.planned.some((p) => p.entry)) && (i.future || i.today) && show('plan')) L.push(`<span class="cw-l"><i class="mk m-plan"></i><span class="muted">geplant: ${esc(i.planned.map((x) => x.name).join(', '))}</span></span>`);
+  if (i.planRest && show('plan')) L.push('<span class="cw-l"><span class="muted">Pause laut Plan</span></span>');
   return L.join('');
 }
 
@@ -289,8 +295,14 @@ function dayDetailHtml(i) {
   // Training
   const tr = [];
   if (i.sessions.length) tr.push(`<div class="acts">${i.sessions.map(actCard).join('')}</div>`);
-  if (i.planned.length && (i.future || i.today)) tr.push(`<p class="small">Geplant: ${i.planned.map((p) => `<span class="band">${esc(p.name)}</span>`).join(' ')}</p>`);
+  if (i.planned.some((p) => !p.entry) && (i.future || i.today)) tr.push(`<p class="small">Geplant: ${i.planned.filter((p) => !p.entry).map((p) => `<span class="band">${esc(p.name)}</span>`).join(' ')}</p>`);
   if (i.today && i.planned.length) tr.push(`<div class="row wrap">${i.planned.map((p) => `<a class="btn sm" href="#/training/neu/${encodeURIComponent(p.id)}">${esc(p.name)} starten</a>`).join('')}</div>`);
+  // Einheiten aus dem eingefügten Plan: Inhalt ansehen, verschieben (auch verpasste nachholen)
+  for (const p of i.planned.filter((x) => x.entry)) {
+    tr.push(`<details class="plan-day" ${i.today || i.future ? 'open' : ''}><summary><b>${esc(p.name)}</b> ${i.today || i.future ? '' : '<span class="wk-s">offen aus dem Plan</span>'}</summary>${entryHtml(p.entry)}
+      <div class="row wrap"><input type="date" class="plan-date" value="${i.date < isoDate() ? isoDate() : i.date}" min="${isoDate()}" aria-label="${esc(p.name)} verschieben auf"><button class="btn ghost sm" data-move="${esc(p.id)}" data-from="${i.date}">Verschieben</button></div></details>`);
+  }
+  if (i.planRest) tr.push('<p class="small">Pause laut Plan.</p>');
   if (!tr.length) tr.push('<p class="muted small">Kein Training eingetragen.</p>');
   sec('🏋️ Training', tr.join(''));
 
@@ -356,6 +368,7 @@ export function openDay(date) {
     html: dayDetailHtml(i),
     bind(body, close) {
       const reopen = () => setTimeout(() => { if (root?.isConnected) draw(); openDay(date); }, 230);
+      bindMove(body, (to) => { close(); setTimeout(() => { if (root?.isConnected) draw(); openDay(to); }, 230); });
       $('[data-rest]', body).addEventListener('click', async () => {
         const day = structuredClone(S.days[date] || { date });
         day.rest = day.rest ? null : true;

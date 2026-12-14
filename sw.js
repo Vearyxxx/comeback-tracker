@@ -8,7 +8,7 @@
 //  - Nur eigene Adresse, nur GET, nur vollständige Antworten (Status 200, Typ "basic", keine Weiterleitung).
 //  - Alte Caches werden beim Aktivieren gelöscht; die Datenbank wird vom Service Worker nie angefasst.
 
-const VERSION = 'v22';
+const VERSION = 'v23';
 const CACHE = `comeback-${VERSION}`;
 const ASSETS = [
   './',
@@ -35,6 +35,7 @@ const ASSETS = [
   './healthimport.js',
   './garminlink.js',
   './calendar.js',
+  './plan.js',
   './backup.js',
   './correlate.js',
   './timeline.js',

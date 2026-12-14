@@ -603,6 +603,47 @@ section('Import: Garmin über Claude');
   for (const [date, v] of Object.entries(r.days)) ok(`Tag ${date} besteht die Speicher-Prüfung`, !!guard('days', { date, ...v, ext: r.activities.filter((a) => a.date === date) }));
 }
 
+section('Trainingsplan mit Datum');
+{
+  const {
+    parsePlan, planText, planEntry, planCovers, movedPlan,
+  } = await import('./plan.js');
+  const { plannedItems } = await import('./workouts.js');
+  const txt = (...l) => ['COMEBACK-PLAN;Testplan;2026-01-05;2026-01-11', ...l].join('\n');
+  const T = 'TAG;2026-01-07;kraft-x;Kraft X;Kraft;40;Hinweis';
+  const U = 'UE;ueb-1;Übung 1;3;8;10;Wdh;ja;12,5;75;langsam';
+  const { plan, errors } = parsePlan(`Hier ist dein Plan:\n\`\`\`\n${txt(T, U, 'UE;ueb-2;Übung 2;2;30;30;s;nein;;;', 'TAG;2026-01-10;rad;Rad;Cardio;20;')}\n\`\`\`\nViel Spaß!`);
+  eq('Plan aus Antwort mit Codeblock gelesen', [errors, plan?.days.length], [[], 2]);
+  eq('Werte der Übung', plan.days[0].exercises[0], { id: 'ueb-1', name: 'Übung 1', sets: 3, min: 8, max: 10, unit: 'reps', side: true, kg: 12.5, rest: 75, tip: 'langsam' });
+  eq('leeres Gewicht und leere Pause bleiben leer', [plan.days[0].exercises[1].kg, plan.days[0].exercises[1].rest], [null, null]);
+  eq('Plan → Text → Plan ergibt dasselbe', parsePlan(planText(plan)).plan, plan);
+  const bad = (...l) => parsePlan(txt(...l)).plan === null;
+  ok('Datum außerhalb des Plans wird abgelehnt', bad('TAG;2026-02-07;kraft-x;Kraft X;Kraft;40;', U));
+  ok('unmögliches Datum wird abgelehnt', bad('TAG;2026-01-32;kraft-x;Kraft X;Kraft;40;', U));
+  ok('unklares Gewicht wird abgelehnt', bad(T, U.replace('12,5', 'ca. 12')));
+  ok('fehlendes Feld wird abgelehnt', bad(T, 'UE;ueb-1;Übung 1;3;8;10;Wdh;ja;12'));
+  ok('Übung ohne Tag wird abgelehnt', bad(U));
+  ok('Kraft ohne Übungen wird abgelehnt', bad(T));
+  ok('doppeltes Training am selben Tag wird abgelehnt', bad(T, U, T, U));
+  ok('fremder Text ist kein Plan', parsePlan('Hallo').plan === null && parsePlan(null).plan === null);
+
+  const tpls = [{ id: 'fest', name: 'Fest', kind: 'strength', cat: 'kraft', days: [1, 2, 3, 4, 5, 6, 7] }];
+  const names = (d) => plannedItems(d, tpls, plan).map((x) => x.name);
+  eq('im Zeitraum gilt der Plan, davor und danach die festen Tage', [names('2026-01-04'), names('2026-01-06'), names('2026-01-07'), names('2026-01-12')], [['Fest'], [], ['Kraft X'], ['Fest']]);
+  eq('ohne Plan gelten die festen Tage', plannedItems('2026-01-07', tpls, null).map((x) => x.name), ['Fest']);
+  const D = (d, sessions = []) => dayInfo(d, { templates: tpls, sessions, plan, today: '2026-01-06' });
+  eq('Kalender: Planeinheit und Pause', [D('2026-01-07').markers, D('2026-01-08').planRest, D('2026-01-07').planRest], [['plan'], true, false]);
+  eq('Kalender: erledigte Einheit ist nicht mehr offen', D('2026-01-07', [{ date: '2026-01-07', tplId: 'kraft-x', kind: 'strength', exercises: [] }]).planned.length, 0);
+  eq('Wochenplan zählt Planeinheiten', weekPlan('2026-01-05', tpls, [{ date: '2026-01-07', tplId: 'kraft-x' }], plan).flatMap((d) => d.items).map((x) => x.done), [true, false]);
+
+  const mv = movedPlan(plan, '2026-01-07', 'kraft-x', '2026-01-13');
+  eq('Verschieben: neuer Tag, Zeitraum wächst mit, Original bleibt', [!!planEntry(mv, '2026-01-13', 'kraft-x'), planEntry(mv, '2026-01-07', 'kraft-x'), mv.to, plan.to], [true, null, '2026-01-13', '2026-01-11']);
+  ok('verschobener Plan bleibt gültig', planCovers(mv, '2026-01-13') && parsePlan(planText(mv)).plan !== null);
+  let err = '';
+  try { movedPlan(movedPlan(plan, '2026-01-07', 'kraft-x', '2026-01-08'), '2026-01-08', 'kraft-x', '2026-01-08'); } catch (e) { err = e.message; }
+  ok('Verschieben auf belegten Tag wird abgelehnt', /schon im Plan/.test(err));
+}
+
 section('Trainingskalender');
 {
   // Mo 2026-12-07 … So 2026-12-13, „heute“ = Mi 2026-12-09

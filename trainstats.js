@@ -8,7 +8,7 @@ import {
 import { lineChart, barChart } from './charts.js';
 import { entrySummary, suggestionFor } from './progress.js';
 import {
-  CATS, catOf, baseOf, weekPlan, DOW, isoDow,
+  CATS, catOf, baseOf, weekPlan, plannedItems, DOW, isoDow,
 } from './workouts.js';
 import { DISCLAIMER } from './common.js';
 
@@ -283,7 +283,7 @@ function calendarCard(today) {
       ${'<span></span>'.repeat(lead)}
       ${dates.map((d) => {
         const ss = inMonth.filter((s) => s.date === d);
-        const planned = S.templates.filter((t) => (t.days || []).includes(isoDow(d)) && !ss.some((s) => s.tplId === t.id));
+        const planned = plannedItems(d).filter((t) => !ss.some((s) => s.tplId === t.id));
         const label = `${fmtDate(d)}: ${ss.length ? ss.map((s) => s.name).join(', ') : 'kein Training'}${planned.length && d >= today ? ` · geplant: ${planned.map((t) => t.name).join(', ')}` : ''}`;
         return `<a class="cal-d ${d === today ? 'today' : ''} ${d > today ? 'future' : ''}" href="#/heute/${d}" aria-label="${esc(label)}" title="${esc(label)}">
           <span>${Number(d.slice(8))}</span>

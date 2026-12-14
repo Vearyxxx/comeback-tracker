@@ -6,6 +6,9 @@ import { esc, isoDate, addDays, weekStart, fmtDate, toast } from './utils.js';
 import { GOALS } from './logic.js';
 import { sessionsDesc } from './progress.js';
 import { openSheet } from './common.js';
+import {
+  currentPlan, planCovers, planOn, planEntry,
+} from './plan.js';
 
 // ---------- Icons ----------
 const P = {
@@ -111,12 +114,21 @@ export const DOW = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'];
 export const isoDow = (date) => new Date(`${date}T12:00`).getDay() || 7;
 export const plannedOn = (t, date) => (t.days || []).includes(isoDow(date));
 
+/**
+ * Geplante Trainings eines Tages. Im Zeitraum des eingefügten Plans zählen nur dessen Termine,
+ * sonst die festen Wochentage der Trainings.
+ */
+export function plannedItems(date, templates = S.templates, plan = currentPlan()) {
+  if (planCovers(plan, date)) return planOn(plan, date).map((d) => ({ id: d.tplId, name: d.name, cat: d.cat, entry: d }));
+  return templates.filter((t) => plannedOn(t, date)).map((t) => ({ id: t.id, name: t.name, cat: catOf(t) }));
+}
+
 /** Plan einer Woche: pro Tag geplante Trainings und ob sie erledigt sind */
-export function weekPlan(ws, templates = S.templates, sessions = S.sessions) {
+export function weekPlan(ws, templates = S.templates, sessions = S.sessions, plan = currentPlan()) {
   return DOW.map((label, i) => {
     const date = addDays(ws, i);
-    const items = templates.filter((t) => plannedOn(t, date)).map((t) => ({
-      id: t.id, name: t.name, cat: catOf(t), done: sessions.some((s) => s.date === date && s.tplId === t.id),
+    const items = plannedItems(date, templates, plan).map(({ id, name, cat }) => ({
+      id, name, cat, done: sessions.some((s) => s.date === date && s.tplId === id),
     }));
     return { date, label, items };
   });
@@ -135,11 +147,24 @@ function planStrip(today, ws) {
   </div>`;
 }
 
+/** „Heute laut Plan“ oben in der Trainings-Liste, inklusive Einheiten ohne eigene Vorlage */
+function planTodayHtml(today, ws) {
+  const plan = currentPlan();
+  const link = `<a class="link small" href="#/plan">${plan ? 'Trainingsplan ansehen' : 'Trainingsplan einfügen'} ›</a>`;
+  if (!planCovers(plan, today)) return link;
+  const list = planOn(plan, today);
+  const next = plan.days.find((d) => d.date > today);
+  return `<h3 class="gap-top">Heute laut Plan</h3>
+    ${list.length ? `<ul class="wk-list">${list.map((d) => rowHtml({ id: d.tplId, name: d.name, cat: d.cat }, today, ws)).join('')}</ul>`
+    : `<p class="small">Pause.${next ? ` Als Nächstes: ${esc(next.name)} am ${esc(fmtDate(next.date, { weekday: 'long', day: 'numeric', month: 'long' }))}.` : ''}</p>`}
+    ${link}`;
+}
+
 function rowHtml(t, today, ws) {
   const st = tplStatus(t, today, ws);
   let status;
   if (st.today) status = `<span class="wk-s ok">${svg('check')}Heute erledigt</span>`;
-  else if (plannedOn(t, today)) status = '<span class="wk-s plan">Heute geplant</span>';
+  else if (planCovers(currentPlan(), today) ? planEntry(currentPlan(), today, t.id) : plannedOn(t, today)) status = '<span class="wk-s plan">Heute geplant</span>';
   else if (st.last) status = `<span class="wk-s">Zuletzt: ${esc(relDate(st.last.date))}</span>`;
   else status = '<span class="wk-s">Noch nie gemacht</span>';
   const weekTxt = st.week ? `<span class="wk-w" aria-label="${st.week} mal diese Woche">${st.week}×</span>` : '';
@@ -169,6 +194,7 @@ export function workoutListHtml() {
     <div class="wk-bar" role="progressbar" aria-valuemin="0" aria-valuemax="${goal}" aria-valuenow="${weekN}"><span data-w="${pct}"></span></div>
   </div>
   ${planStrip(today, ws)}
+  ${planTodayHtml(today, ws)}
   ${used.map(({ cat, tpls }) => {
     const n = S.sessions.filter((s) => s.date >= ws && s.date <= today && catOf(s) === cat).length;
     return `<details class="wk-cat" open>

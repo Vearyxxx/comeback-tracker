@@ -79,6 +79,11 @@ Fazit: Auch nach Jahren der Nutzung bleibt die App flüssig.
 
 ---
 
+# Testbericht – Trainingsplan mit Datum (v23)
+
+- Automatische Tests: 363 von 363 bestanden (20 neu: Lesen, Ablehnen fehlerhafter Zeilen, Vorrang vor festen Wochentagen, Pausentage, Verschieben).
+- Im Browser (375 px): Plan einfügen, Vorschau, übernehmen, Monat und Woche, Tag öffnen, verschieben, starten, Planwerte eintragen, speichern, „erledigt“ im Plan. 17 Seiten ohne Fehler.
+- Grenzen: nicht auf echtem iPhone getestet, der Knopf *Plan einfügen* (Zwischenablage) nur über das Textfeld geprüft, kein eigener Offline-Test für v23 (alle Dateien liegen im Offline-Cache).
 # Testbericht – Garmin: Feld 
 
 **339 von 339 automatischen Tests** bestanden, davon 20 neue (künstliche Werte): Lesen der Antwort, leere Felder bleiben leer,

@@ -237,6 +237,7 @@ comeback-tracker/          (alles in einer Ebene, keine Unterordner)
 ├─ charts.js               SVG-Diagramme (Linie mit Normalbereich, Balken, Streudiagramm, Mini-Verlauf, synchronisierter Cursor)
 ├─ reports.js              Berichte, Export/Import, Spalten-Erkennung für Tageswerte-CSV
 ├─ healthimport.js         Import Apple Health / Garmin / CSV, Herkunft, Duplikat-Schutz
+├─ plan.js                 Trainingsplan mit Datum: Text prüfen, anzeigen, verschieben
 ├─ garminlink.js           Garmin-Abgleich über Claude: Frage erstellen, Antwort streng prüfen
 ├─ calendar.js             Trainingskalender (Monat/Woche, Tages-Detail, Ruhetage)
 ├─ backup.js               Backup mit Prüfsumme, Prüfung, Verschlüsselung, sichere Wiederherstellung, Erinnerung
@@ -261,6 +262,15 @@ comeback-tracker/          (alles in einer Ebene, keine Unterordner)
 - Neue Aktivität für den Tages-Check: Liste `ACTIVITIES` in `logic.js`.
 - Neue Ansicht: neue Datei anlegen, Route in `app.js` eintragen, Datei in `sw.js → ASSETS` ergänzen.
 
+## Trainingsplan mit Datum
+
+Unter *Training → Trainingsplan* (`#/plan`) fügst du einen Plan ein, den Claude in einem festen Format ausgibt. Die passende Frage kopierst du dort unter *Neuen Plan von Claude holen*. Die App prüft jede Zeile, zeigt eine Vorschau und übernimmt den Plan ganz oder gar nicht.
+
+- Im Zeitraum des Plans gelten seine Termine, davor und danach die festen Wochentage der Trainings.
+- Kalender, Wochenplan, Heute und Trainings-Liste zeigen die Einheiten, Pausentage inklusive. Einheiten lassen sich im Kalender verschieben, auch verpasste.
+- Beim Start stehen Sätze, Wiederholungen, Gewicht, Pause und Hinweis des Tages dabei. Eingetragen wird nur, was du selbst einträgst oder mit *Planwerte eintragen* übernimmst.
+- Solange der Plan läuft, pausieren die automatischen Steigerungsvorschläge in der Trainings-Übersicht.
+- Der Plan liegt nur auf dem Gerät und im Backup, nicht in diesem Repository.
 ## Garmin über Claude abgleichen
 
 *Mehr → Garmin abgleichen & Gesundheitsdaten importieren*. Voraussetzung: Der Garmin-Konnektor ist in deinem Claude-Konto verbunden.

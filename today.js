@@ -10,6 +10,7 @@ import { ampelCard, alertBox, hintBox } from './common.js';
 import { backupDue, backupNote, hasUserData } from './backup.js';
 import { glanceHtml, animateGlance, openTileEditor } from './glance.js';
 import { openTrainingSheet } from './workouts.js';
+import { currentPlan, planCovers, planOn } from './plan.js';
 import { shareCardHtml, bindShare } from './share.js';
 import { MOODS } from './insights.js';
 import { extText } from './reports.js';
@@ -218,6 +219,8 @@ function drawStatus() {
   const pa = ampel(S.days[prev]);
   if (pa.color) parts.push(`<div class="mini muted small">Vortag: <span class="dot ${pa.color} ${pa.provisional ? 'prov' : ''}"></span> ${pa.reasons.join(' · ')}${pa.provisional ? ' (Morgen-Check fehlt)' : ''}</div>`);
 
+  if (date === isoDate() && planCovers(currentPlan(), date)) parts.push(planCard([ampel(d).color, pa.color]));
+
   const streak = redStreak(S.days, date);
   if (streak.span > THRESH.redDays) {
     parts.push(alertBox('Physio kontaktieren', `Die Ampel ist seit ${streak.span} Tagen rot (seit ${fmtDate(streak.from)}).`));
@@ -233,6 +236,22 @@ function drawStatus() {
     if (due) parts.push(backupNote(due));
   }
   $('#status', root).innerHTML = parts.join('');
+}
+
+/** Was der Trainingsplan für heute vorsieht; bei gelber oder roter Ampel mit Hinweis zum Bremsen */
+function planCard(colors) {
+  const plan = currentPlan();
+  const list = planOn(plan, date);
+  const slow = colors.some((c) => c === 'yellow' || c === 'red');
+  if (!list.length) return '<a class="card linkcard" href="#/plan">Trainingsplan: heute Pause ›</a>';
+  return `<section class="card"><h3>Heute laut Plan</h3>
+    ${slow ? '<p class="small"><b>Knie-Ampel nicht grün:</b> heute nicht steigern. Geh eine Stufe zurück oder verschiebe die Einheit.</p>' : ''}
+    ${list.map((p) => {
+    const s = S.sessions.find((x) => x.date === date && x.tplId === p.tplId);
+    return `<div class="row between plan-now"><span><b>${esc(p.name)}</b> <span class="muted small">${p.exercises.length ? `${p.exercises.length} Übungen` : p.minutes ? `${p.minutes} min` : ''}</span></span>
+      ${s ? `<a class="link small" href="#/training/${s.id}">✓ erledigt</a>` : `<a class="btn sm" href="#/training/neu/${encodeURIComponent(p.tplId)}">Starten</a>`}</div>`;
+  }).join('')}
+    <a class="link small" href="#/kalender/${date}">Ansehen oder verschieben ›</a></section>`;
 }
 
 async function update(fn, redraw = true) {

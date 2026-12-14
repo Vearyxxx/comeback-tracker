@@ -14,6 +14,7 @@ import {
   workoutListHtml, bindWorkoutList, actCard, catOf, CATS, CAT_ORDER, baseOf, applyCustomCats, BUILTIN_CATS, DOW,
 } from './workouts.js';
 import { entryVolume, newBests } from './trainstats.js';
+import { currentPlan, planCovers, planEntry } from './plan.js';
 
 let root;
 let draft = null;
@@ -24,7 +25,10 @@ let draft = null;
 export function renderList(el) {
   root = el;
   applyCustomCats(); // nicht gespeicherte Kategorie-Entwürfe verwerfen
-  const sugg = allSuggestions();
+  // Solange ein Plan läuft, bestimmt er die Steigerung – zwei Stimmen gleichzeitig wären zu viel
+  const plan = currentPlan();
+  const planned = planCovers(plan, isoDate());
+  const sugg = planned ? [] : allSuggestions();
   const sessions = sessionsDesc().slice(0, 40);
 
   root.innerHTML = `
@@ -34,6 +38,8 @@ export function renderList(el) {
   ${sugg.length ? `<section class="card accent"><h3>Steigerungsvorschläge</h3>
     ${sugg.map(suggestionHtml).join('')}
     <p class="muted small">${esc(DISCLAIMER)}</p></section>` : ''}
+
+  ${planned ? `<p class="muted small center">Bis ${esc(fmtDate(plan.to))} gibt dein Plan die Steigerung vor. Danach erscheinen hier wieder Vorschläge.</p>` : ''}
 
   <h2 class="section-title">Verlauf</h2>
   ${sessions.length ? `<div class="acts">${sessions.map(actCard).join('')}</div>`
@@ -72,6 +78,15 @@ const tplTarget = (e) => ({ sets: e.sets, min: e.min, max: e.max, unit: e.unit, 
 /** Aktuelle Übungs-Infos (Beschreibung, Bild, Pause) aus den Vorlagen */
 const exInfo = (exId) => S.templates.flatMap((t) => t.exercises || []).find((e) => e.id === exId) || null;
 
+/** Einheit aus dem eingefügten Plan: Soll-Werte des Tages, Felder bleiben leer */
+const planTarget = (e) => ({ ...tplTarget(e), plan: true, ...(e.kg != null ? { kg: e.kg } : {}), ...(e.tip ? { tip: e.tip } : {}) });
+const planExercise = (e) => ({ exId: e.id, name: e.name, target: planTarget(e), sets: Array.from({ length: e.sets }, emptySet) });
+function newFromPlan(d) {
+  const base = { date: d.date, tplId: d.tplId, name: d.name, kind: d.cat === 'kraft' ? 'strength' : 'cardio', cat: d.cat, note: '', startedAt: Date.now(), planNote: d.note, planMin: d.minutes };
+  if (base.kind === 'cardio') return { ...base, cardio: { minutes: null, mode: d.cat === 'hiit' ? 'intervalle' : d.cat === 'stretching' ? null : 'locker', intervals: '', avgHr: null, pain: null } };
+  return { ...base, duration: null, exercises: d.exercises.map(planExercise) };
+}
+
 function newFromTemplate(t) {
   const cat = catOf(t);
   const base = { date: isoDate(), tplId: t.id, name: t.name, kind: t.kind, cat, note: '', startedAt: Date.now() };
@@ -108,8 +123,9 @@ export function renderEditor(el, { tplId, id }) {
     if (draft.kind === 'strength') addMissingExercises(draft);
   } else {
     const t = S.templates.find((x) => x.id === tplId);
-    if (!t) { root.innerHTML = '<p class="card">Vorlage nicht gefunden.</p>'; return; }
-    draft = newFromTemplate(t);
+    const p = planEntry(currentPlan(), isoDate(), tplId);
+    if (!t && !p) { root.innerHTML = '<p class="card">Vorlage nicht gefunden.</p>'; return; }
+    draft = p ? newFromPlan(p) : newFromTemplate(t);
   }
   dirty = false;
   root.addEventListener('input', () => { dirty = true; });
@@ -118,6 +134,12 @@ export function renderEditor(el, { tplId, id }) {
 
 /** Übungen der Vorlage, die beim Speichern leer waren, wieder anbieten */
 function addMissingExercises(d) {
+  const p = planEntry(currentPlan(), d.date, d.tplId);
+  if (p) {
+    for (const e of p.exercises) if (!d.exercises.some((x) => x.exId === e.id)) d.exercises.push(planExercise(e));
+    return;
+  }
+  if (d.exercises.some((x) => x.target?.plan)) return; // aus einem früheren Plan: nichts aus der Vorlage ergänzen
   const t = S.templates.find((x) => x.id === d.tplId);
   if (!t?.exercises) return;
   for (const e of t.exercises) {
@@ -135,14 +157,19 @@ function exerciseCard(e, i) {
   const key = valueKey(e.target);
   const last = lastEntry(e.exId, draft.id);
   const lastSets = last?.entry.sets || [];
-  const sg = suggestionFor(e.exId);
+  const tg = e.target || {};
+  const sg = tg.plan ? null : suggestionFor(e.exId);
   const info = exInfo(e.exId);
-  const rest = info?.rest ?? e.target?.rest;
+  const rest = tg.plan ? tg.rest : info?.rest ?? tg.rest;
+  const phKg = (j) => (tg.plan && tg.kg != null ? tg.kg : lastSets[j]?.weight ?? '');
+  const phVal = (j) => (tg.plan ? tg.max : lastSets[j]?.[key] ?? '');
   const vol = entryVolume(e);
   return `<section class="card ex" data-i="${i}">
     <div class="row between"><h3>${esc(e.name)}</h3><span class="muted small nowrap">${esc(targetText(e.target))}</span></div>
     ${info?.desc || info?.photoId != null ? `<details class="ex-info" data-photo="${info.photoId ?? ''}"><summary>Anleitung</summary>
       <div class="ex-img-box"></div>${info.desc ? `<p class="ex-desc">${esc(info.desc)}</p>` : ''}</details>` : ''}
+    ${tg.plan ? `<div class="sugg-inline">Plan: ${esc(targetText(tg))}${tg.kg != null ? ` mit ${fmtNum(tg.kg)} kg` : ''}${tg.tip ? `<br><span class="small">${esc(tg.tip)}</span>` : ''}
+      <br><button class="link small" data-plan="${i}">Planwerte eintragen</button></div>` : ''}
     ${last ? `<div class="muted small">Letztes Mal (${esc(fmtDate(last.session.date))}): ${esc(entrySummary(last.entry))}
       <button class="link small" data-copy="${i}">übernehmen</button></div>` : '<div class="muted small">Noch keine früheren Werte.</div>'}
     ${sg ? `<div class="sugg-inline">💡 Vorschlag: ${esc(sg.text)} <span class="muted small">(siehe Trainings-Übersicht)</span></div>` : ''}
@@ -151,8 +178,8 @@ function exerciseCard(e, i) {
       <tbody>
         ${e.sets.map((s, j) => `<tr>
           <td class="muted">${j + 1}</td>
-          <td><input data-f="weight" data-j="${j}" inputmode="decimal" value="${s.weight ?? ''}" placeholder="${lastSets[j]?.weight ?? ''}" aria-label="${esc(e.name)}, Satz ${j + 1}: Gewicht in kg"></td>
-          <td><input data-f="${key}" data-j="${j}" inputmode="numeric" value="${s[key] ?? ''}" placeholder="${lastSets[j]?.[key] ?? ''}" aria-label="${esc(e.name)}, Satz ${j + 1}: ${key === 'secs' ? 'Sekunden' : 'Wiederholungen'}"></td>
+          <td><input data-f="weight" data-j="${j}" inputmode="decimal" value="${s.weight ?? ''}" placeholder="${phKg(j)}" aria-label="${esc(e.name)}, Satz ${j + 1}: Gewicht in kg"></td>
+          <td><input data-f="${key}" data-j="${j}" inputmode="numeric" value="${s[key] ?? ''}" placeholder="${phVal(j)}" aria-label="${esc(e.name)}, Satz ${j + 1}: ${key === 'secs' ? 'Sekunden' : 'Wiederholungen'}"></td>
           <td><select data-f="pain" data-j="${j}" aria-label="${esc(e.name)}, Satz ${j + 1}: Knieschmerz">${painOptions(s.pain)}</select></td>
           <td><button class="x" data-del="${j}" aria-label="Satz ${j + 1} löschen">×</button></td>
         </tr>`).join('')}
@@ -204,7 +231,7 @@ function startRest(secs) {
 function cardioCard() {
   const c = draft.cardio;
   const cat = baseOf(catOf(draft));
-  const mins = `<div class="field"><label for="cmin">Dauer (min)</label><input id="cmin" data-c="minutes" inputmode="numeric" value="${c.minutes ?? ''}" placeholder="z. B. 30"></div>`;
+  const mins = `<div class="field"><label for="cmin">Dauer (min)</label><input id="cmin" data-c="minutes" inputmode="numeric" value="${c.minutes ?? ''}" placeholder="${draft.planMin ?? 'z. B. 30'}"></div>`;
   const pain = `<div class="field"><label for="cpain">Knie-Schmerz dabei</label><select id="cpain" data-c="pain">${painOptions(c.pain)}</select></div>`;
   const hr = '<div class="field"><label for="chr">Ø Puls (optional)</label><input id="chr" data-c="avgHr" inputmode="numeric" value="' + (c.avgHr ?? '') + '"></div>';
   if (cat === 'stretching') {
@@ -242,6 +269,7 @@ function drawEditor() {
     </div>
     ${isNew && draft.startedAt ? `<div class="timer" aria-live="off">⏱ <span id="tmin">${elapsedMin()}</span> min seit Start
       <button class="link small" id="usetime">als Dauer übernehmen</button></div>` : ''}
+    ${draft.planNote ? `<p class="small"><b>Plan:</b> ${esc(draft.planNote)}</p>` : ''}
     <div class="grid2">
       <div class="field"><label for="sdate">Datum</label><input type="date" id="sdate" value="${draft.date}" max="${isoDate()}"></div>
       ${draft.kind === 'strength' ? `<div class="field"><label for="sdur">Dauer (min, optional)</label><input id="sdur" inputmode="numeric" value="${draft.duration ?? ''}"></div>` : ''}
@@ -258,7 +286,7 @@ function drawEditor() {
     <button class="btn block big" id="save">${isNew ? '✓ Training beenden & speichern' : 'Änderungen speichern'}</button>
   </div>
   ${isNew ? '' : '<button class="btn danger block" id="del">Einheit löschen</button>'}
-  <p class="muted small">Leere Sätze werden nicht gespeichert. Platzhalter zeigen die Werte vom letzten Mal.</p>`;
+  <p class="muted small">Leere Sätze werden nicht gespeichert. Platzhalter zeigen die Planwerte oder die Werte vom letzten Mal.</p>`;
   bindEditor();
 }
 
@@ -337,6 +365,12 @@ function bindEditor() {
       if (b.dataset.rest != null) { startRest(Number(b.dataset.rest)); return; }
       if (b.dataset.add != null) { e.sets.push(emptySet()); drawEditor(); }
       if (b.dataset.del != null) { e.sets.splice(Number(b.dataset.del), 1); drawEditor(); }
+      if (b.dataset.plan != null) {
+        const t = e.target;
+        e.sets = e.sets.map((s) => ({ ...s, ...(t.kg != null ? { weight: t.kg } : {}), [valueKey(t)]: t.max }));
+        dirty = true;
+        drawEditor();
+      }
       if (b.dataset.copy != null) {
         const last = lastEntry(e.exId, draft.id);
         if (last) e.sets = last.entry.sets.map((s) => ({ ...s, pain: null }));
@@ -357,6 +391,8 @@ function bindEditor() {
 async function save() {
   const s = structuredClone(draft);
   delete s.startedAt;
+  delete s.planNote;
+  delete s.planMin;
   if (s.kind === 'strength') {
     for (const e of s.exercises) {
       e.sets = e.sets.filter((x) => Object.values(x).some((v) => v != null));
