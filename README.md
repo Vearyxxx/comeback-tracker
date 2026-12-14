@@ -269,6 +269,7 @@ Unter *Training → Trainingsplan* (`#/plan`) fügst du einen Plan ein, den Clau
 - Im Zeitraum des Plans gelten seine Termine, davor und danach die festen Wochentage der Trainings.
 - Kalender, Wochenplan, Heute und Trainings-Liste zeigen die Einheiten, Pausentage inklusive. Einheiten lassen sich im Kalender verschieben, auch verpasste.
 - Beim Start stehen Sätze, Wiederholungen, Gewicht, Pause und Hinweis des Tages dabei. Eingetragen wird nur, was du selbst einträgst oder mit *Planwerte eintragen* übernimmst.
+- Übungen, die in der gleichnamigen Vorlage fehlen, kommen beim Übernehmen dazu. Entfernt oder geändert wird dort nichts.
 - Solange der Plan läuft, pausieren die automatischen Steigerungsvorschläge in der Trainings-Übersicht.
 - Der Plan liegt nur auf dem Gerät und im Backup, nicht in diesem Repository.
 ## Garmin über Claude abgleichen

@@ -4,7 +4,7 @@
 // Im Zeitraum des Plans gelten seine Termine statt der festen Wochentage der Trainings.
 // Davor und danach gelten wieder die festen Wochentage.
 
-import { S, setMeta } from './store.js';
+import { S, setMeta, saveTemplates } from './store.js';
 import {
   $, $$, esc, isoDate, fmtDate, fmtNum, toast, copyText,
 } from './utils.js';
@@ -132,6 +132,34 @@ export function movedPlan(plan, date, tplId, to) {
   p.days.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
   return p;
 }
+/**
+ * Übungen des Plans, die in der gleichnamigen Vorlage fehlen, dort ergänzen (rein, getestet).
+ * Es kommt nur dazu: Vorhandene Übungen, ihre Werte und ihre Reihenfolge bleiben, entfernt wird nichts.
+ */
+export function withPlanExercises(plan, templates) {
+  const list = structuredClone(templates);
+  const added = [];
+  for (const t of list) {
+    if (!Array.isArray(t.exercises)) continue;
+    for (const d of plan?.days || []) {
+      if (d.tplId !== t.id) continue;
+      d.exercises.forEach((e, i) => {
+        if (t.exercises.some((x) => x.id === e.id)) return;
+        const all = plan.days.filter((x) => x.tplId === t.id).flatMap((x) => x.exercises).filter((x) => x.id === e.id);
+        // hinter die Übung setzen, die im Plan davor steht
+        const prev = t.exercises.findIndex((x) => x.id === d.exercises[i - 1]?.id);
+        t.exercises.splice(i === 0 ? 0 : prev < 0 ? t.exercises.length : prev + 1, 0, {
+          id: e.id, name: e.name, sets: e.sets, min: Math.min(...all.map((x) => x.min)), max: Math.max(...all.map((x) => x.max)),
+          unit: e.unit, side: e.side, ...(e.rest ? { rest: e.rest } : {}), ...(e.tip ? { desc: e.tip } : {}),
+        });
+        added.push({ tpl: t.name, name: e.name });
+      });
+    }
+  }
+  return { list, added };
+}
+const addedText = (a) => a.map((x) => `${x.name} (${x.tpl})`).join(', ');
+
 export const moveEntry = (date, tplId, to) => setMeta('trainPlan', movedPlan(currentPlan(), date, tplId, to));
 
 // =====================================================================
@@ -185,6 +213,7 @@ Trainings: ${k.tpl.join(', ')}
 export function renderPlan(root) {
   const plan = currentPlan();
   const done = plan ? plan.days.filter(isDone).length : 0;
+  const missing = withPlanExercises(plan, S.templates);
   root.innerHTML = `
   ${plan ? `<section class="card">
     <h2>${esc(plan.name)}</h2>
@@ -193,6 +222,9 @@ export function renderPlan(root) {
     <div class="row wrap gap-top"><a class="btn sm" href="#/kalender">Zum Kalender</a><button class="btn ghost sm" id="pDel">Plan entfernen</button></div>
     <p class="muted small">Bei stärkerem Schmerz, Schwellung oder Wegknicken: Training stoppen und die Physio kontaktieren. Laufen, Sprünge und Fußball gibt sie frei, nicht dieser Plan.</p>
   </section>` : ''}
+  ${missing.added.length ? `<section class="card"><h3>Neue Übungen im Plan</h3>
+    <p class="small">${esc(addedText(missing.added))} fehlt noch in deiner Vorlage. Ergänzt erscheint die Übung auch an Tagen ohne Plan.</p>
+    <button class="btn block" id="pAdd">Zur Vorlage hinzufügen</button></section>` : ''}
   <section class="card" id="planIn">
     <h3>${plan ? 'Neuen Plan einfügen' : 'Trainingsplan einfügen'}</h3>
     <p class="small">Den Codeblock von Claude kopieren und hier einfügen. Du siehst zuerst eine Vorschau.</p>
@@ -216,11 +248,13 @@ export function renderPlan(root) {
       box.innerHTML = `<div class="alert card" role="alert"><b>Nichts übernommen</b>${errors.map((e) => `<p class="small">${esc(e)}</p>`).join('')}</div>`;
       return;
     }
+    const extra = withPlanExercises(p, S.templates);
     box.innerHTML = `<h3 class="gap-top">${esc(p.name)}</h3><p class="muted small">${esc(wd(p.from))} bis ${esc(wd(p.to))} · ${p.days.length} Einheiten</p>
       ${daysHtml(p, false)}
-      <p class="small">${plan ? 'Ersetzt den bisherigen Plan. ' : ''}Deine eingetragenen Trainings bleiben unverändert.</p>
+      <p class="small">${plan ? 'Ersetzt den bisherigen Plan. ' : ''}Deine eingetragenen Trainings bleiben unverändert.${extra.added.length ? ` Neu in deinen Vorlagen: ${esc(addedText(extra.added))}.` : ''}</p>
       <button class="btn block" id="pOk">Plan übernehmen</button>`;
     $('#pOk', box).addEventListener('click', async () => {
+      if (extra.added.length) await saveTemplates(extra.list);
       await setMeta('trainPlan', p);
       toast('Plan übernommen');
       location.hash = `#/kalender/${p.from}`;
@@ -238,6 +272,11 @@ export function renderPlan(root) {
   });
   $('#pGo', root).addEventListener('click', () => read($('#pText', root).value));
   $('#pAsk', root).addEventListener('click', () => copyText(planPrompt()));
+  $('#pAdd', root)?.addEventListener('click', async () => {
+    await saveTemplates(missing.list);
+    toast('Zur Vorlage hinzugefügt');
+    renderPlan(root);
+  });
   $('#pDel', root)?.addEventListener('click', async () => {
     if (!await ask({ title: 'Plan entfernen?', text: 'Deine eingetragenen Trainings bleiben erhalten. Danach gelten wieder die festen Wochentage.', ok: 'Entfernen', danger: true })) return;
     await setMeta('trainPlan', null);

@@ -79,6 +79,11 @@ Fazit: Auch nach Jahren der Nutzung bleibt die App flüssig.
 
 ---
 
+# Testbericht – Neue Plan-Übungen in Vorlagen (v24)
+
+- Automatische Tests: 366 von 366 bestanden (3 neu).
+- Im Browser: Plan aus v23 ohne Goblet-Kniebeuge in der Vorlage, Knopf *Zur Vorlage hinzufügen*, danach steht die Übung in Kraft A und lässt sich in einer schon gespeicherten Einheit nachtragen.
+
 # Testbericht – Trainingsplan mit Datum (v23)
 
 - Automatische Tests: 363 von 363 bestanden (20 neu: Lesen, Ablehnen fehlerhafter Zeilen, Vorrang vor festen Wochentagen, Pausentage, Verschieben).

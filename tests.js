@@ -606,7 +606,7 @@ section('Import: Garmin über Claude');
 section('Trainingsplan mit Datum');
 {
   const {
-    parsePlan, planText, planEntry, planCovers, movedPlan,
+    parsePlan, planText, planEntry, planCovers, movedPlan, withPlanExercises,
   } = await import('./plan.js');
   const { plannedItems } = await import('./workouts.js');
   const txt = (...l) => ['COMEBACK-PLAN;Testplan;2026-01-05;2026-01-11', ...l].join('\n');
@@ -639,6 +639,12 @@ section('Trainingsplan mit Datum');
   const mv = movedPlan(plan, '2026-01-07', 'kraft-x', '2026-01-13');
   eq('Verschieben: neuer Tag, Zeitraum wächst mit, Original bleibt', [!!planEntry(mv, '2026-01-13', 'kraft-x'), planEntry(mv, '2026-01-07', 'kraft-x'), mv.to, plan.to], [true, null, '2026-01-13', '2026-01-11']);
   ok('verschobener Plan bleibt gültig', planCovers(mv, '2026-01-13') && parsePlan(planText(mv)).plan !== null);
+  const old = { id: 'kraft-x', name: 'Kraft X', kind: 'strength', exercises: [{ id: 'alt', name: 'Alt', sets: 5 }, { id: 'ueb-1', name: 'Übung 1', sets: 4 }, { id: 'ende', name: 'Ende', sets: 1 }] };
+  const merged = withPlanExercises(plan, [old, { id: 'rad', name: 'Rad', kind: 'cardio' }]);
+  eq('neue Plan-Übung kommt an passender Stelle in die Vorlage', [merged.list[0].exercises.map((x) => x.id), merged.added.length], [['alt', 'ueb-1', 'ueb-2', 'ende'], 1]);
+  eq('vorhandene Übungen der Vorlage bleiben unverändert', [merged.list[0].exercises[1], old.exercises.length], [old.exercises[1], 3]);
+  eq('zweites Mal ergänzt nichts', withPlanExercises(plan, merged.list).added, []);
+
   let err = '';
   try { movedPlan(movedPlan(plan, '2026-01-07', 'kraft-x', '2026-01-08'), '2026-01-08', 'kraft-x', '2026-01-08'); } catch (e) { err = e.message; }
   ok('Verschieben auf belegten Tag wird abgelehnt', /schon im Plan/.test(err));
